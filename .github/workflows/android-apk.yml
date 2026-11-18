@@ -1,0 +1,49 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install deps
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons
+        run: |
+          npm i --no-save sharp
+          npx cap add android || true
+          node scripts/gen-icons.mjs
+
+      - name: Web build + Capacitor sync
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ff-fire-tour-apk
+          path: android/app/build/outputs/apk/release/*.apk

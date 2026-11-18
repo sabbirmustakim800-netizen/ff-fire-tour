@@ -1,0 +1,73 @@
+:root {
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  color: #e5e7eb;
+  background: #0b0c12;
+  line-height: 1.5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: linear-gradient(180deg,#0b0c12 0%, #12141d 100%); min-height: 100vh; }
+#root { min-height: 100vh; }
+button, input, select { font: inherit; }
+.app { max-width: 480px; margin: 0 auto; min-height: 100vh; padding-bottom: 84px; }
+.header { position: sticky; top: 0; z-index: 10; padding: 16px 16px 12px; background: rgba(11,12,18,0.94); backdrop-filter: blur(8px); border-bottom: 1px solid #1f2937; }
+.brand { display:flex; align-items:center; gap:10px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg,#ff9f1c,#e53935); display:flex; align-items:center; justify-content:center; font-weight:800; color:white; }
+.logo-img { width: 40px; height: 40px; border-radius: 12px; display:block; box-shadow: 0 4px 14px rgba(244,81,30,0.35); }
+.brand h1 { font-size: 18px; margin:0; letter-spacing: 0.2px; }
+.brand p { margin:0; font-size:12px; color:#9ca3af; }
+.content { padding: 14px 14px 24px; }
+.section-title { font-size: 15px; margin: 4px 2px 10px; color:#f3f4f6; }
+.card { background: #14161f; border: 1px solid #232735; border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+.row { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+.badge { font-size: 11px; padding: 4px 8px; border-radius: 999px; font-weight: 700; background:#1f2937; color:#e5e7eb; white-space:nowrap; }
+.badge.live { background: rgba(239,68,68,0.18); color:#fca5a5; border:1px solid rgba(239,68,68,0.4); }
+.badge.upcoming { background: rgba(34,197,94,0.15); color:#86efac; border:1px solid rgba(34,197,94,0.35); }
+.badge.closed { background: rgba(148,163,184,0.15); color:#cbd5e1; }
+.badge.cancelled { background: rgba(239,68,68,0.12); color:#fda4af; border:1px solid rgba(239,68,68,0.35); }
+.badge.refund { background: rgba(251,191,36,0.15); color:#fcd34d; border:1px solid rgba(251,191,36,0.35); }
+.muted { color:#9ca3af; font-size: 13px; }
+.meta { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px; }
+.meta div { background:#0b0c12; border:1px solid #232735; border-radius:10px; padding:8px; font-size:12px; }
+.meta strong { display:block; color:#f3f4f6; font-size:13px; margin-top:2px; }
+.btn { width:100%; margin-top:12px; border:0; border-radius:12px; padding:12px 14px; font-weight:700; color:white; background: linear-gradient(135deg,#ff9f1c,#e53935); cursor:pointer; }
+.btn:disabled { opacity:0.5; cursor:default; }
+.btn.secondary { background:#232735; color:#e5e7eb; border:1px solid #374151; }
+.input, .select { width:100%; padding:12px; border-radius:12px; border:1px solid #374151; background:#0b0c12; color:#e5e7eb; margin-top:8px; }
+.field { margin-bottom:12px; }
+label { font-size:13px; color:#d1d5db; }
+.nav { position: fixed; left:50%; transform:translateX(-50%); bottom:0; width:100%; max-width:480px; background: rgba(20,22,31,0.98); border-top:1px solid #232735; display:flex; padding:8px 8px 12px; z-index:20; }
+.nav button { flex:1; background:none; border:0; color:#9ca3af; padding:8px 4px; border-radius:10px; font-size:12px; font-weight:600; }
+.nav button.active { color:#ffb454; background: rgba(255,159,28,0.12); }
+.empty { text-align:center; color:#9ca3af; padding:30px 10px; }
+.hero { background: radial-gradient(circle at top right, rgba(255,159,28,0.28), transparent 45%), #14161f; border:1px solid #232735; border-radius:16px; padding:16px; margin-bottom:14px; }
+.hero h2 { margin:0 0 6px; font-size:20px; }
+.pill { display:inline-block; margin-top:8px; font-size:12px; color:#fbbf24; }
+.small { font-size:12px; color:#9ca3af; }
+.error { color:#fca5a5; font-size:13px; margin-top:8px; }
+.success { color:#86efac; font-size:13px; margin-top:8px; }
+
+.wallet-chip { border:1px solid #e53935; background: rgba(229,57,53,0.14); color:#fbbf24; border-radius:999px; padding:6px 10px; font-weight:700; font-size:13px; cursor:pointer; }
+.link { color:#60a5fa; text-decoration:none; }
+.tabs { display:flex; gap:6px; overflow-x:auto; margin-top:10px; padding-bottom:2px; }
+.tab { flex:0 0 auto; border:1px solid #374151; background:#232735; color:#e5e7eb; padding:7px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+.tab.active { background: rgba(255,159,28,0.18); border-color:#ff9f1c; color:#ffc46b; }
+.nav button { font-size:11px; }
+
+/* countdown */
+.countdown { margin-top: 12px; background: linear-gradient(135deg, rgba(255,159,28,0.16), rgba(229,57,53,0.10)); border: 1px solid rgba(255,159,28,0.35); border-radius: 12px; padding: 10px; }
+.countdown.off { color:#9ca3af; font-size:12px; background:#0b0c12; border-color:#232735; }
+.cd-label { font-size: 11px; color:#ffc46b; font-weight: 700; letter-spacing: 0.4px; margin-bottom: 4px; }
+.cd-row { display: flex; gap: 8px; }
+.cd-row b { flex: 1; text-align: center; background: rgba(0,0,0,0.35); border-radius: 8px; padding: 6px 2px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.cd-row b span { display: block; font-size: 10px; font-weight: 500; color:#9ca3af; margin-top: 2px; }
+
+/* room / kill payout blocks */
+.roombox { margin-top: 10px; background:#0b0c12; border:1px dashed #2f3547; border-radius: 12px; padding: 10px; }
+.roombox .small { margin-top: 2px; }
+.notice-cancel { background: rgba(239,68,68,0.10); border:1px solid rgba(239,68,68,0.35); color:#fda4af; border-radius: 10px; padding: 10px; font-size: 12px; }
+.notice-refund { background: rgba(251,191,36,0.10); border:1px solid rgba(251,191,36,0.35); color:#fcd34d; border-radius: 10px; padding: 10px; font-size: 12px; }
+.notice-prize { background: rgba(34,197,94,0.10); border:1px solid rgba(34,197,94,0.35); color:#86efac; border-radius: 10px; padding: 10px; font-size: 12px; }
+.killrow { display: grid; grid-template-columns: auto 90px 1fr; gap: 8px; align-items: center; margin-top: 10px; }
+.killrow label { font-size: 12px; }
+.killrow .input { margin-top: 0; padding: 8px 10px; }
+.killcalc { font-size: 13px; color:#fcd34d; text-align: right; }
