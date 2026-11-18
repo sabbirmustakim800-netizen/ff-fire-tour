@@ -1,45 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FF Fire Tour logo">
   <defs>
     <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1b1d29"/>
-      <stop offset="0.55" stop-color="#0b0c12"/>
+      <stop offset="0" stop-color="#1d1a22"/>
+      <stop offset="0.6" stop-color="#0b0c12"/>
       <stop offset="1" stop-color="#05060a"/>
     </linearGradient>
-    <linearGradient id="fire" x1="0.1" y1="0" x2="0.9" y2="1">
+    <linearGradient id="fire" x1="0.15" y1="0" x2="0.85" y2="1">
       <stop offset="0" stop-color="#ffe066"/>
-      <stop offset="0.35" stop-color="#ff9f1c"/>
-      <stop offset="0.72" stop-color="#f4511e"/>
+      <stop offset="0.3" stop-color="#ffa41b"/>
+      <stop offset="0.65" stop-color="#f4511e"/>
       <stop offset="1" stop-color="#c62828"/>
     </linearGradient>
     <linearGradient id="hot" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff3c4"/>
-      <stop offset="1" stop-color="#ffb703"/>
+      <stop offset="0" stop-color="#fff8dc"/>
+      <stop offset="1" stop-color="#ffc247"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.62">
-      <stop offset="0" stop-color="#ff6d00" stop-opacity="0.55"/>
-      <stop offset="0.55" stop-color="#e53935" stop-opacity="0.18"/>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb347" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#ff6d00" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#ffb347" stop-opacity="0.75"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#ff7a00" stop-opacity="0.38"/>
+      <stop offset="0.6" stop-color="#e53935" stop-opacity="0.12"/>
       <stop offset="1" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
   </defs>
 
   <rect width="512" height="512" rx="118" fill="url(#back)"/>
   <rect width="512" height="512" rx="118" fill="url(#glow)"/>
-  <rect x="14" y="14" width="484" height="484" rx="106" fill="none" stroke="#ff8f1f" stroke-opacity="0.28" stroke-width="3"/>
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="none" stroke="url(#ring)" stroke-width="3"/>
 
-  <!-- flame sweep behind the F -->
-  <path d="M336 96c22 44 10 74 34 100 10-14 14-30 13-46 34 40 52 86 51 130 -2 74-58 128-134 128 -62 0-110-34-126-84 34 18 62 8 78-16 -22-6-38-22-44-44 26 6 44-4 54-22 -16-12-22-30-16-50 34-16 62-56 90-96z"
-        fill="url(#fire)" opacity="0.22"/>
+  <!-- iconic bold F -->
+  <path d="M158 100h222l-15 76H242l-13 62h112l-15 74H219l-25 100h-92L158 100z" fill="url(#fire)"/>
+  <path d="M158 100h222l-15 76H242l-13 62h112l-15 74H219l-25 100h-92L158 100z"
+        fill="none" stroke="#3d0f02" stroke-opacity="0.55" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M170 112h196l-6 28H184z" fill="url(#hot)" opacity="0.9"/>
 
-  <!-- the iconic bold F -->
-  <g transform="translate(0 0)">
-    <path d="M150 104h228l-16 78H236l-14 66h116l-16 76H214l-26 96h-96L150 104z"
-          fill="url(#fire)"/>
-    <path d="M150 104h228l-16 78H236l-14 66h116l-16 76H214l-26 96h-96L150 104z"
-          fill="none" stroke="#521400" stroke-opacity="0.55" stroke-width="7" stroke-linejoin="round"/>
-    <!-- hot highlight along the top edge -->
-    <path d="M164 116h200l-6 30H186z" fill="url(#hot)" opacity="0.85"/>
-    <!-- flame lick under the F -->
-    <path d="M168 424c14 18 32 28 54 30-10-14-12-28-6-42 8 14 20 22 36 24-6-16-2-30 10-42 4 16 14 26 28 32l-10 30c-40 12-82 6-112-32z"
-          fill="#ff8f1f" opacity="0.9"/>
-  </g>
+  <!-- ember accents -->
+  <circle cx="392" cy="360" r="9" fill="#ffb347" opacity="0.9"/>
+  <circle cx="412" cy="398" r="5" fill="#ff7043" opacity="0.75"/>
+  <circle cx="120" cy="404" r="6" fill="#ff7043" opacity="0.6"/>
 </svg>
