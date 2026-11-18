@@ -10,7 +10,7 @@ import {
 import { GAMES, MAPS, MATCH_TYPES, MODES } from '../utils/constants'
 
 const ACCESS_KEY = 'fffiretour_admin_access'
-const ADMIN_CODE = 'Muhid1'
+const ADMIN_CODE = 'Team1'
 
 const emptyTournament = {
   title: '', game: 'Free Fire', map: 'Bermuda', mode: 'Squad', matchType: 'Custom Room',
@@ -20,7 +20,7 @@ const emptyTournament = {
 
 const emptySettings = {
   bkashNumber: '', nagadNumber: '', rocketNumber: '',
-  downloadAndroid: '', downloadIos: '', downloadPc: '',
+  downloadAndroid: '', downloadAdmin: '', downloadIos: '', downloadPc: '',
 }
 
 const TABS = [
@@ -142,6 +142,7 @@ export default function AdminPanel() {
             nagadNumber: d.nagadNumber || '',
             rocketNumber: d.rocketNumber || '',
             downloadAndroid: d.downloadAndroid || '',
+            downloadAdmin: d.downloadAdmin || '',
             downloadIos: d.downloadIos || '',
             downloadPc: d.downloadPc || '',
           })
@@ -612,11 +613,19 @@ export default function AdminPanel() {
               <div className="field"><label>Nagad Personal Number</label><input className="input" value={settingsForm.nagadNumber} onChange={e => setSettingsForm(f => ({ ...f, nagadNumber: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
               <div className="field"><label>Rocket Personal Number</label><input className="input" value={settingsForm.rocketNumber} onChange={e => setSettingsForm(f => ({ ...f, rocketNumber: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
               <div style={{ fontWeight: 700, margin: '12px 0 4px' }}>অ্যাপ ডাউনলোড লিংক</div>
-              <div className="field"><label>Android APK লিংক</label><input className="input" value={settingsForm.downloadAndroid} onChange={e => setSettingsForm(f => ({ ...f, downloadAndroid: e.target.value }))} placeholder="https://...apk" /></div>
+              <div className="field"><label>Android APK লিংক (ইউজার)</label><input className="input" value={settingsForm.downloadAndroid} onChange={e => setSettingsForm(f => ({ ...f, downloadAndroid: e.target.value }))} placeholder="https://...apk" /></div>
+              <div className="field"><label>Admin APK লিংক</label><input className="input" value={settingsForm.downloadAdmin} onChange={e => setSettingsForm(f => ({ ...f, downloadAdmin: e.target.value }))} placeholder="https://...admin.apk" /></div>
               <div className="field"><label>iOS লিংক</label><input className="input" value={settingsForm.downloadIos} onChange={e => setSettingsForm(f => ({ ...f, downloadIos: e.target.value }))} placeholder="https://..." /></div>
               <div className="field"><label>PC লিংক</label><input className="input" value={settingsForm.downloadPc} onChange={e => setSettingsForm(f => ({ ...f, downloadPc: e.target.value }))} placeholder="https://..." /></div>
               <button className="btn" type="submit" disabled={busy}>{busy ? 'সেভ হচ্ছে...' : 'সেটিংস সেভ করুন'}</button>
             </form>
+
+            <div className="roombox" style={{ marginTop: 14 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>অ্যাডমিন অ্যাপ ডাউনলোড</div>
+              <div className="small" style={{ marginBottom: 8 }}>শুধু অ্যাডমিনের জন্য আলাদা APK — খুললেই সরাসরি এই কন্ট্রোল প্যানেল আসবে।</div>
+              <a className="btn" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href={settingsForm.downloadAdmin || '/downloads/ff-fire-tour-admin.apk'} target="_blank" rel="noreferrer">Admin APK ডাউনলোড</a>
+              <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settingsForm.downloadAndroid || '/downloads/ff-fire-tour.apk'} target="_blank" rel="noreferrer">ইউজার APK ডাউনলোড</a>
+            </div>
           </div>
         )}
       </main>

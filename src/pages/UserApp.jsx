@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDoc, collection, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where,
 } from 'firebase/firestore'
-import { onAuthStateChanged, signInAnonymously, updateProfile } from 'firebase/auth'
-import { auth, db } from '../firebase'
+import { db } from '../firebase'
+import { clearSession } from '../utils/auth'
 import {
   countdownLabel, formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
 } from '../utils/helpers'
@@ -75,9 +75,9 @@ function Countdown({ startAt, status }) {
   )
 }
 
-export default function UserApp() {
+export default function UserApp({ session }) {
   const [tab, setTab] = useState('home')
-  const [uid, setUid] = useState('')
+  const uid = session?.uid || ''
   const [profile, setProfile] = useState(emptyProfile)
   const [balance, setBalance] = useState(0)
   const [tournaments, setTournaments] = useState([])
@@ -97,26 +97,6 @@ export default function UserApp() {
   const autoCancelRef = useRef(new Set())
   const tournamentsRef = useRef([])
   tournamentsRef.current = tournaments
-
-  /* ---------- identity (anonymous auth, device-id fallback) ---------- */
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      if (!u) {
-        try { await signInAnonymously(auth) } catch { /* anonymous auth off: device id fallback */ }
-        if (!auth.currentUser) {
-          let id = localStorage.getItem('fffiretour_device_id')
-          if (!id) {
-            id = 'device-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-            localStorage.setItem('fffiretour_device_id', id)
-          }
-          setUid(id)
-        }
-        return
-      }
-      setUid(u.uid)
-    })
-    return () => unsub()
-  }, [])
 
   /* ---------- live user doc (profile + wallet balance) ---------- */
   useEffect(() => {
@@ -205,9 +185,6 @@ export default function UserApp() {
     setProfileMsg('')
     try {
       await setDoc(doc(db, 'users', uid), { ...profile, updatedAt: serverTimestamp() }, { merge: true })
-      if (profile.displayName && auth.currentUser) {
-        await updateProfile(auth.currentUser, { displayName: profile.displayName }).catch(() => {})
-      }
       setProfileMsg('প্রোফাইল সেভ হয়েছে।')
     } catch (err) {
       setProfileMsg('সেভ করা যায়নি: ' + (err?.message || 'unknown error'))
@@ -595,7 +572,8 @@ export default function UserApp() {
                 <button className="btn" type="submit">প্রোফাইল সেভ করুন</button>
               </form>
               {profileMsg && <div className={/সফল|সেভ হয়েছে/.test(profileMsg) ? 'success' : 'error'}>{profileMsg}</div>}
-              <div className="small" style={{ marginTop: 12 }}>User ID: {uid || '...'} • ব্যালেন্স: {formatMoney(balance)}</div>
+              <div className="small" style={{ marginTop: 12 }}>অ্যাকাউন্ট: {session?.username || uid} • ব্যালেন্স: {formatMoney(balance)}</div>
+              <button className="btn secondary" type="button" onClick={() => { clearSession(); window.location.reload() }}>লগআউট</button>
             </div>
           </>
         )}

@@ -35,25 +35,43 @@ jobs:
       - name: Install deps
         run: npm install --no-audit --no-fund
 
-      - name: Generate icons
+      - name: Generate icons + Android project
         run: |
           npm i --no-save sharp
           npx cap add android || true
           node scripts/gen-icons.mjs
 
-      - name: Web build + Capacitor sync
+      - name: Build user APK
         run: |
           npm run build
           npx cap sync android
-
-      - name: Build APK
-        run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../user-unsigned.apk
+
+      - name: Build admin APK
+        run: |
+          sed -i 's/"appId": "[^"]*"/"appId": "com.fffiretour.admin"/; s/"appName": "[^"]*"/"appName": "FF Fire Tour Admin"/' capacitor.config.json
+          VITE_ADMIN_APP=1 npm run build
+          npx cap sync android
+          cd android
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../admin-unsigned.apk
+
+      - name: Sign APKs
+        run: |
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          SIGN="$BT/apksigner sign --ks keys/ff-fire-tour.keystore --ks-pass pass:fffiretour2026 --key-pass pass:fffiretour2026"
+          $SIGN --out ff-fire-tour.apk user-unsigned.apk
+          $SIGN --out ff-fire-tour-admin.apk admin-unsigned.apk
+          "$BT/apksigner" verify --print-certs ff-fire-tour.apk | head -3
+          "$BT/apksigner" verify --print-certs ff-fire-tour-admin.apk | head -3
+          ls -la ff-fire-tour*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ff-fire-tour-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: |
+            ff-fire-tour.apk
+            ff-fire-tour-admin.apk
           if-no-files-found: error
