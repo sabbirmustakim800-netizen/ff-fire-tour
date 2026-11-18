@@ -72,6 +72,14 @@ label { font-size:13px; color:#d1d5db; }
 .killrow .input { margin-top: 0; padding: 8px 10px; }
 .killcalc { font-size: 13px; color:#fcd34d; text-align: right; }
 
+/* install our app banner */
+.install-banner { display:flex; align-items:center; gap:10px; text-decoration:none; color:#fff; background: linear-gradient(135deg, rgba(255,159,28,0.22), rgba(229,57,53,0.18)); border:1px solid rgba(255,159,28,0.5); border-radius:14px; padding:10px 12px; margin-bottom:12px; box-shadow: 0 8px 20px rgba(229,57,53,0.18); }
+.install-banner img { width:38px; height:38px; border-radius:11px; flex:0 0 auto; }
+.install-text { flex:1; display:flex; flex-direction:column; line-height:1.25; }
+.install-text b { font-size:14px; }
+.install-text span { font-size:11px; color:#fcd9b0; }
+.install-cta { font-size:11px; font-weight:800; background: linear-gradient(135deg,#ff9f1c,#e53935); padding:8px 10px; border-radius:999px; white-space:nowrap; }
+
 /* launch gate: rules + hack shield */
 .rules-list { margin: 10px 0 4px; padding-left: 18px; font-size: 12px; color:#d1d5db; }
 .rules-list li { margin-bottom: 7px; line-height: 1.45; }

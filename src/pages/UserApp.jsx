@@ -336,6 +336,21 @@ export default function UserApp({ session }) {
 
         {tab === 'home' && (
           <>
+            <a
+              className="install-banner"
+              href={settings.downloadAndroid || APK_URL}
+              download="ff-fire-tour.apk"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img src="/logo.svg" alt="FF Fire Tour app" />
+              <div className="install-text">
+                <b>Install Our App</b>
+                <span>Android APK — সরাসরি ডাউনলোড করুন</span>
+              </div>
+              <span className="install-cta">Download APK</span>
+            </a>
+
             <div className="hero">
               <h2>Free Fire ম্যাচে জয়েন করুন</h2>
               <div className="muted">ক্যাম্পেইন তৈরি হয় আগে, রুম আইডি ও পাসওয়ার্ড আসে ম্যাচের আগে। প্রতি কিলে প্রাইজ, ওয়ালেটে ডিপোজিট—সব এক অ্যাপে।</div>
