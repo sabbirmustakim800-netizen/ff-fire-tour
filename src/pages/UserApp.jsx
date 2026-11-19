@@ -5,7 +5,7 @@ import {
 import { db } from '../firebase'
 import { clearSession } from '../utils/auth'
 import {
-  countdownLabel, formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
+  formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
 } from '../utils/helpers'
 import {
   acceptChallenge, autoCancelIfExpired, cancelChallenge, createChallenge, hasRoom,

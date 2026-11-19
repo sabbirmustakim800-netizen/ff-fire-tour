@@ -186,12 +186,33 @@ export async function purgeFinishedArena(t, hours = ARENA_RETENTION_HOURS) {
 
   try {
     const regsSnap = await getDocs(query(collection(db, 'registrations'), where('tournamentId', '==', t.id)))
+    /* never delete an arena while a player still has an unpaid entry/prize */
+    const unsettled = regsSnap.docs.some(d => {
+      const r = d.data()
+      return !r.refunded && !r.prizePaid && !r.winnerPaid && r.status !== 'rejected'
+    })
+    if (unsettled) return false
     for (const d of regsSnap.docs) await deleteDoc(d.ref).catch(() => {})
     await deleteDoc(doc(db, 'tournaments', t.id))
     return true
   } catch {
     return false
   }
+}
+
+/** Deletes an arena together with its registrations (admin delete button). */
+export async function deleteArenaDeep(t, { refund = false } = {}) {
+  if (!t?.id) return 0
+  const regsSnap = await getDocs(query(collection(db, 'registrations'), where('tournamentId', '==', t.id)))
+  let refunded = 0
+  for (const d of regsSnap.docs) {
+    if (refund) {
+      try { if (await refundRegistration(d.id)) refunded += 1 } catch { /* keep going */ }
+    }
+    await deleteDoc(d.ref).catch(() => {})
+  }
+  await deleteDoc(doc(db, 'tournaments', t.id)).catch(() => {})
+  return refunded
 }
 
 /* ---------------------------- random challenges ---------------------------- */
