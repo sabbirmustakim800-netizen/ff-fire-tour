@@ -1,11 +1,11 @@
 {
   "name": "FF Fire Tour",
   "short_name": "FF Fire Tour",
-  "description": "Free Fire tournament app — campaigns, custom rooms, per-kill prizes and wallet",
+  "description": "Free Fire tournament app — arenas, custom rooms, per-kill prizes, challenges and wallet",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0c12",
-  "theme_color": "#0b0c12",
+  "background_color": "#05060b",
+  "theme_color": "#05060b",
   "icons": [
     {
       "src": "/icons/icon-192.png",

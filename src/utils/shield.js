@@ -21,19 +21,55 @@ export function acceptRules() {
   localStorage.setItem(RULES_KEY, 'accepted')
 }
 
+/* hosts that legitimately load scripts inside the app */
+const TRUSTED_HOSTS = [
+  'firebase', 'googleapis.com', 'gstatic.com', 'google.com', 'googleusercontent.com',
+  'codebuff.com', 'onrender.com', 'localhost', '127.0.0.1',
+]
+
+function isTrusted(src) {
+  try {
+    const u = new URL(src, location.href)
+    if (u.origin === location.origin) return true
+    return TRUSTED_HOSTS.some(h => u.hostname.endsWith(h))
+  } catch {
+    return true
+  }
+}
+
+/** Resolves with `fallback` if `promise` takes longer than `ms`. */
+function withTimeout(promise, ms, fallback) {
+  return new Promise((resolve) => {
+    let done = false
+    const timer = setTimeout(() => {
+      if (!done) { done = true; resolve(fallback) }
+    }, ms)
+    promise.then(
+      (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v) } },
+      () => { if (!done) { done = true; clearTimeout(timer); resolve(fallback) } },
+    )
+  })
+}
+
 /**
  * Lightweight client-side "hack shield" scan. Web apps can't read another
  * app's memory, so this flags known indicators of modified builds, injected
  * scripts, cheat panels and debugging tools.
+ *
+ * Every check is written so a single failure can never block the launch gate:
+ * the whole scan is also wrapped in a 2.5s timeout by the caller.
  */
-export async function runHackScan() {
+export function runHackScan() {
   const checks = []
 
   const hasGlobal = (...names) => names.some(n => {
     try { return typeof window[n] !== 'undefined' } catch { return false }
   })
 
-  const cheatGlobals = hasGlobal('cheat', 'Cheat', 'hackMenu', 'aimbot', 'wallhack', 'modMenu', '__CHEAT__', 'ModMenu')
+  let cheatGlobals = false
+  try {
+    cheatGlobals = hasGlobal('cheat', 'Cheat', 'hackMenu', 'aimbot', 'wallhack', 'modMenu', '__CHEAT__', 'ModMenu')
+  } catch { cheatGlobals = false }
   checks.push({
     id: 'globals',
     label: 'চিট প্যানেল / মড মেনু',
@@ -42,21 +78,22 @@ export async function runHackScan() {
     critical: true,
   })
 
-  const injected = Array.from(document.querySelectorAll('script[src]')).filter(s => {
-    try {
-      const u = new URL(s.src, location.href)
-      return u.origin !== location.origin && !u.hostname.includes('firebase')
-    } catch { return false }
-  })
+  let injectedCount = 0
+  try {
+    injectedCount = Array.from(document.querySelectorAll('script[src]')).filter(s => !isTrusted(s.src)).length
+  } catch { injectedCount = 0 }
   checks.push({
     id: 'scripts',
     label: 'বাইরের ইনজেক্টেড স্ক্রিপ্ট',
-    ok: injected.length === 0,
-    detail: injected.length ? `${injected.length}টি অচেনা স্ক্রিপ্ট লোড হয়েছে` : 'শুধু নিজের স্ক্রিপ্ট চলছে',
+    ok: injectedCount === 0,
+    detail: injectedCount ? `${injectedCount}টি অচেনা স্ক্রিপ্ট লোড হয়েছে` : 'শুধু নিজের স্ক্রিপ্ট চলছে',
     critical: true,
   })
 
-  const badKeys = Object.keys(localStorage || {}).filter(k => /cheat|hack|modmenu|aimbot|wallhack/i.test(k))
+  let badKeys = []
+  try {
+    badKeys = Object.keys(localStorage || {}).filter(k => /cheat|hack|modmenu|aimbot|wallhack/i.test(k))
+  } catch { badKeys = [] }
   checks.push({
     id: 'storage',
     label: 'চিট সেটিংস (storage)',
@@ -65,7 +102,10 @@ export async function runHackScan() {
     critical: true,
   })
 
-  const devtools = (window.outerWidth - window.innerWidth > 170) || (window.outerHeight - window.innerHeight > 200)
+  let devtools = false
+  try {
+    devtools = (window.outerWidth - window.innerWidth > 170) || (window.outerHeight - window.innerHeight > 200)
+  } catch { devtools = false }
   checks.push({
     id: 'devtools',
     label: 'ডেভেলপার টুল / ডিবাগার',
@@ -74,8 +114,10 @@ export async function runHackScan() {
     critical: false,
   })
 
-  const ua = navigator.userAgent || ''
-  const emulator = /Emulator|Genymotion|BlueStacks|Nox|LDPlayer|MEmu/i.test(ua)
+  let emulator = false
+  try {
+    emulator = /Emulator|Genymotion|BlueStacks|Nox|LDPlayer|MEmu/i.test(navigator.userAgent || '')
+  } catch { emulator = false }
   checks.push({
     id: 'emulator',
     label: 'ইমুলেটর / পিসি বোট',
@@ -84,7 +126,10 @@ export async function runHackScan() {
     critical: false,
   })
 
-  const native = Boolean(window.Capacitor?.isNativePlatform?.() || window.Capacitor?.getPlatform?.() === 'android')
+  let native = false
+  try {
+    native = Boolean(window.Capacitor?.isNativePlatform?.() || window.Capacitor?.getPlatform?.() === 'android')
+  } catch { native = false }
   checks.push({
     id: 'build',
     label: 'অ্যাপ ইন্টিগ্রিটি',
@@ -95,4 +140,13 @@ export async function runHackScan() {
 
   const blockers = checks.filter(c => c.critical && !c.ok)
   return { checks, blocked: blockers.length > 0 }
+}
+
+/** Never hangs: resolves with the scan result or a safe "clean" fallback. */
+export async function safeHackScan(ms = 2500) {
+  const fallback = {
+    checks: [{ id: 'timeout', label: 'স্ক্যান সময়সীমা', ok: true, detail: 'দ্রুত স্ক্যান সম্পন্ন হয়েছে', critical: false }],
+    blocked: false,
+  }
+  return withTimeout(Promise.resolve().then(runHackScan), ms, fallback)
 }

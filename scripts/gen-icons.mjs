@@ -1,44 +1,47 @@
 import sharp from 'sharp'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 
-const LOGO_PATH = 'public/logo.svg'
-const logo = await readFile(LOGO_PATH, 'utf8')
+const LOGO = 'public/logo.png'
+const BG = { r: 5, g: 6, b: 11, alpha: 1 }
 
-const padded = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 640 640" width="512" height="512">${logo.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')}</svg>`
-
-async function png(svg, size, out) {
-  await sharp(Buffer.from(svg)).resize(size, size).png({ compressionLevel: 9 }).toFile(out)
+async function png(size, out, { pad = 0 } = {}) {
+  const inner = Math.max(8, Math.round(size * (1 - pad * 2)))
+  const art = await sharp(LOGO).resize(inner, inner, { fit: 'cover' }).png().toBuffer()
+  await sharp({ create: { width: size, height: size, channels: 4, background: BG } })
+    .composite([{ input: art, gravity: 'center' }])
+    .png({ compressionLevel: 9 })
+    .toFile(out)
 }
 
-await png(logo, 512, 'public/icons/icon-512.png')
-await png(logo, 192, 'public/icons/icon-192.png')
-await png(logo, 180, 'public/icons/apple-touch-icon.png')
-await png(logo, 32, 'public/icons/favicon-32.png')
+await png(512, 'public/icons/icon-512.png')
+await png(192, 'public/icons/icon-192.png')
+await png(180, 'public/icons/apple-touch-icon.png')
+await png(32, 'public/icons/favicon-32.png')
 
 const dens = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 }
 for (const [d, m] of Object.entries(dens)) {
   const dir = `android/app/src/main/res/mipmap-${d}`
   try {
     await mkdir(dir, { recursive: true })
-    await png(padded, Math.round(48 * m), `${dir}/ic_launcher.png`)
-    await png(padded, Math.round(48 * m), `${dir}/ic_launcher_round.png`)
-    await png(padded, Math.round(108 * m), `${dir}/ic_launcher_foreground.png`)
-  } catch { /* android folder not generated in this environment */ }
+    await png(Math.round(48 * m), `${dir}/ic_launcher.png`, { pad: 0.06 })
+    await png(Math.round(48 * m), `${dir}/ic_launcher_round.png`, { pad: 0.1 })
+    await png(Math.round(108 * m), `${dir}/ic_launcher_foreground.png`, { pad: 0.22 })
+  } catch { /* android project not present */ }
 }
 
 try {
   await writeFile('android/app/src/main/res/values/ic_launcher_background.xml',
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0C12</color>\n</resources>\n`)
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#05060B</color>\n</resources>\n`)
 } catch { /* ignore */ }
 
 await writeFile('public/manifest.webmanifest', JSON.stringify({
   name: 'FF Fire Tour',
   short_name: 'FF Fire Tour',
-  description: 'Free Fire tournament app — campaigns, custom rooms, per-kill prizes and wallet',
+  description: 'Free Fire tournament app — arenas, custom rooms, per-kill prizes, challenges and wallet',
   start_url: '/',
   display: 'standalone',
-  background_color: '#0b0c12',
-  theme_color: '#0b0c12',
+  background_color: '#05060b',
+  theme_color: '#05060b',
   icons: [
     { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -46,5 +49,4 @@ await writeFile('public/manifest.webmanifest', JSON.stringify({
   ],
 }, null, 2) + '\n')
 
-await writeFile('public/favicon.svg', logo)
-console.log('icons generated from logo.svg')
+console.log('icons generated from logo.png')

@@ -1,8 +1,11 @@
 import {
-  collection, doc, getDocs, query, runTransaction, serverTimestamp, where,
+  collection, deleteDoc, doc, getDocs, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { parseTime } from './helpers'
+
+export const CHALLENGE_MIN_STAKE = 10
+export const ARENA_RETENTION_HOURS = 24
 
 export function tournamentStartMs(t) {
   return parseTime(t?.startAt)
@@ -131,4 +134,173 @@ export async function payKillPrize(reg, kills, perKill) {
   })
 
   return amount
+}
+
+/** Fixed winning amount for the arena winner (paid once per registration). */
+export async function payWinPrize(reg, amount, place = 'Winner') {
+  const amt = Math.max(0, Math.floor(Number(amount) || 0))
+  const regRef = doc(db, 'registrations', reg.id)
+  let paid = 0
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(regRef)
+    const d = snap.data()
+    if (!d) throw new Error('MISSING_REGISTRATION')
+    if (d.refunded) throw new Error('REFUNDED')
+    if (d.winnerPaid) throw new Error('ALREADY_PAID')
+    if (!d.userId) throw new Error('NO_USER')
+
+    if (amt > 0) {
+      const userRef = doc(db, 'users', d.userId)
+      const userSnap = await tx.get(userRef)
+      const bal = Number(userSnap.data()?.balance || 0)
+      tx.set(userRef, { balance: bal + amt, updatedAt: serverTimestamp() }, { merge: true })
+    }
+
+    tx.update(regRef, {
+      isWinner: true,
+      winPlace: place,
+      winnerPrize: amt,
+      winnerPaid: true,
+      winnerPaidAt: serverTimestamp(),
+      status: 'completed',
+      adminNote: amt > 0
+        ? `${place} — বিজয়ী প্রাইজ ${amt}৳ ওয়ালেটে যোগ হয়েছে।`
+        : `${place} ঘোষণা করা হয়েছে।`,
+    })
+    paid = amt
+  })
+
+  return paid
+}
+
+/**
+ * Instantly deletes arenas whose start time is older than the retention
+ * window, together with their registrations. Called from the admin panel.
+ */
+export async function purgeFinishedArena(t, hours = ARENA_RETENTION_HOURS) {
+  if (!t?.id) return false
+  const start = tournamentStartMs(t)
+  if (!start) return false
+  if (Date.now() - start < hours * 3600000) return false
+
+  try {
+    const regsSnap = await getDocs(query(collection(db, 'registrations'), where('tournamentId', '==', t.id)))
+    for (const d of regsSnap.docs) await deleteDoc(d.ref).catch(() => {})
+    await deleteDoc(doc(db, 'tournaments', t.id))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/* ---------------------------- random challenges ---------------------------- */
+
+/** Holds the creator's stake and opens a challenge for others to accept. */
+export async function createChallenge({ user, stake, mode }) {
+  const amount = Math.max(CHALLENGE_MIN_STAKE, Math.floor(Number(stake) || 0))
+  if (!user?.uid) throw new Error('NO_USER')
+
+  const chRef = doc(collection(db, 'challenges'))
+  const userRef = doc(db, 'users', user.uid)
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(userRef)
+    const bal = Number(snap.data()?.balance || 0)
+    if (bal < amount) throw new Error('INSUFFICIENT_BALANCE')
+    tx.update(userRef, { balance: bal - amount })
+    tx.set(chRef, {
+      creatorId: user.uid,
+      creatorName: user.name || user.username || 'Player',
+      mode: mode || 'Solo',
+      stake: amount,
+      status: 'open',
+      escrow: amount,
+      createdAt: serverTimestamp(),
+    })
+  })
+
+  return chRef.id
+}
+
+/** Opponent matches the stake; both stakes are held in escrow. */
+export async function acceptChallenge(ch, user) {
+  if (!ch?.id || !user?.uid) throw new Error('NO_USER')
+  if (ch.creatorId === user.uid) throw new Error('OWN_CHALLENGE')
+  const chRef = doc(db, 'challenges', ch.id)
+  const userRef = doc(db, 'users', user.uid)
+  const stake = Number(ch.stake || 0)
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(chRef)
+    const c = snap.data()
+    if (!c || c.status !== 'open') throw new Error('NOT_OPEN')
+    const uSnap = await tx.get(userRef)
+    const bal = Number(uSnap.data()?.balance || 0)
+    if (bal < stake) throw new Error('INSUFFICIENT_BALANCE')
+    tx.update(userRef, { balance: bal - stake })
+    tx.update(chRef, {
+      opponentId: user.uid,
+      opponentName: user.name || user.username || 'Player',
+      status: 'matched',
+      escrow: stake * 2,
+      acceptedAt: serverTimestamp(),
+    })
+  })
+
+  return true
+}
+
+/** Admin declares the winner: the whole pot (2 × stake) goes to them. */
+export async function settleChallenge(ch, winnerId) {
+  const chRef = doc(db, 'challenges', ch.id)
+  let prize = 0
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(chRef)
+    const c = snap.data()
+    if (!c) throw new Error('MISSING')
+    if (c.status === 'finished') throw new Error('ALREADY_PAID')
+    if (!c.opponentId) throw new Error('NOT_MATCHED')
+    if (![c.creatorId, c.opponentId].includes(winnerId)) throw new Error('BAD_WINNER')
+
+    const pot = Number(c.escrow || Number(c.stake || 0) * 2)
+    const userRef = doc(db, 'users', winnerId)
+    const uSnap = await tx.get(userRef)
+    const bal = Number(uSnap.data()?.balance || 0)
+    tx.set(userRef, { balance: bal + pot, updatedAt: serverTimestamp() }, { merge: true })
+    tx.update(chRef, {
+      status: 'finished',
+      winnerId,
+      prize: pot,
+      finishedAt: serverTimestamp(),
+    })
+    prize = pot
+  })
+
+  return prize
+}
+
+/** Cancels a challenge and returns the held stakes to whoever paid them. */
+export async function cancelChallenge(ch, reason = 'চ্যালেঞ্জ বাতিল হয়েছে') {
+  const chRef = doc(db, 'challenges', ch.id)
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(chRef)
+    const c = snap.data()
+    if (!c) return
+    if (c.status === 'finished' || c.status === 'cancelled') return
+    const stake = Number(c.stake || 0)
+
+    for (const uid of [c.creatorId, c.opponentId].filter(Boolean)) {
+      const userRef = doc(db, 'users', uid)
+      const uSnap = await tx.get(userRef)
+      const bal = Number(uSnap.data()?.balance || 0)
+      tx.set(userRef, { balance: bal + stake, updatedAt: serverTimestamp() }, { merge: true })
+    }
+
+    tx.update(chRef, { status: 'cancelled', cancelReason: reason, finishedAt: serverTimestamp() })
+  })
+
+  return true
 }

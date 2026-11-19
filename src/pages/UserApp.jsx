@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  addDoc, collection, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where,
+  addDoc, collection, doc, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, where,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { clearSession } from '../utils/auth'
 import {
   countdownLabel, formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
 } from '../utils/helpers'
-import { autoCancelIfExpired, hasRoom } from '../utils/engine'
+import {
+  acceptChallenge, autoCancelIfExpired, cancelChallenge, createChallenge, hasRoom,
+} from '../utils/engine'
+import { MODES } from '../utils/constants'
 
 const TABS = [
   { id: 'home', label: 'টুর্নামেন্ট' },
-  { id: 'wallet', label: 'ওয়ালেট' },
+  { id: 'challenge', label: 'চ্যালেঞ্জ' },
   { id: 'my', label: 'আমার ম্যাচ' },
-  { id: 'download', label: 'ডাউনলোড' },
+  { id: 'wallet', label: 'ওয়ালেট' },
   { id: 'profile', label: 'প্রোফাইল' },
 ]
 
@@ -24,6 +27,20 @@ const APK_URL = '/downloads/ff-fire-tour.apk'
 const RELEASES_URL = 'https://github.com/sabbirmustakim800-netizen/ff-fire-tour/releases'
 
 const emptyProfile = { displayName: '', ffName: '', ffUid: '', phone: '' }
+
+function Embers() {
+  return (
+    <div className="embers" aria-hidden="true">
+      {Array.from({ length: 16 }).map((_, i) => (
+        <i key={i} style={{
+          left: `${(i * 6.5 + 3) % 100}%`,
+          animationDuration: `${8 + (i % 6) * 2.1}s`,
+          animationDelay: `${(i % 8) * 1.1}s`,
+        }} />
+      ))}
+    </div>
+  )
+}
 
 function Badge({ status }) {
   const s = normStatus(status)
@@ -36,7 +53,7 @@ function Badge({ status }) {
 function StatusPill({ status }) {
   const s = (status || '').toLowerCase()
   const label = regStatusLabel(status)
-  const cls = s === 'approved' ? 'upcoming'
+  const cls = s === 'approved' || s === 'completed' ? 'upcoming'
     : s === 'rejected' || s === 'cancelled' ? 'closed'
       : s === 'refunded' ? 'refund'
         : s === 'pending' ? 'live' : ''
@@ -75,13 +92,60 @@ function Countdown({ startAt, status }) {
   )
 }
 
+function ChallengeChat({ ch, uid, me }) {
+  const [text, setText] = useState('')
+  const [msgs, setMsgs] = useState([])
+  const boxRef = useRef(null)
+
+  useEffect(() => {
+    const q = query(collection(db, 'challenges', ch.id, 'messages'), orderBy('createdAt', 'asc'), limit(80))
+    return onSnapshot(q, s => setMsgs(s.docs.map(d => ({ id: d.id, ...d.data() }))), () => {})
+  }, [ch.id])
+
+  useEffect(() => {
+    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight
+  }, [msgs.length])
+
+  async function send(e) {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    setText('')
+    try {
+      await addDoc(collection(db, 'challenges', ch.id, 'messages'), {
+        userId: uid, name: me || 'Player', text: t.slice(0, 300), createdAt: serverTimestamp(),
+      })
+    } catch { /* ignore */ }
+  }
+
+  return (
+    <div className="chat">
+      <div className="chat-head">ম্যাচ চ্যাট — দুজনের মধ্যে</div>
+      <div className="chat-body" ref={boxRef}>
+        {msgs.length === 0 && <div className="small">এখনো কোনো মেসেজ নেই। ম্যাচের কথা এখানে বলুন।</div>}
+        {msgs.map(m => (
+          <div key={m.id} className={`bubble ${m.userId === uid ? 'me' : ''}`}>
+            <span className="who">{m.name}</span>{m.text}
+          </div>
+        ))}
+      </div>
+      <form className="chat-input" onSubmit={send}>
+        <input className="input" value={text} onChange={e => setText(e.target.value)} placeholder="মেসেজ লিখুন..." maxLength={300} />
+        <button className="btn" type="submit">পাঠান</button>
+      </form>
+    </div>
+  )
+}
+
 export default function UserApp({ session }) {
   const [tab, setTab] = useState('home')
   const uid = session?.uid || ''
   const [profile, setProfile] = useState(emptyProfile)
   const [balance, setBalance] = useState(0)
   const [tournaments, setTournaments] = useState([])
+  const [allRegs, setAllRegs] = useState([])
   const [regs, setRegs] = useState([])
+  const [challenges, setChallenges] = useState([])
   const [deposits, setDeposits] = useState([])
   const [withdrawals, setWithdrawals] = useState([])
   const [settings, setSettings] = useState({})
@@ -93,6 +157,7 @@ export default function UserApp({ session }) {
 
   const [depositForm, setDepositForm] = useState({ amount: '', method: 'bKash', senderNumber: '', trxId: '' })
   const [withdrawForm, setWithdrawForm] = useState({ amount: '', method: 'bKash', accountType: 'Personal', accountNumber: '' })
+  const [challengeForm, setChallengeForm] = useState({ stake: '50', mode: 'Solo' })
 
   const autoCancelRef = useRef(new Set())
   const tournamentsRef = useRef([])
@@ -109,14 +174,14 @@ export default function UserApp({ session }) {
       }
       const d = snap.data()
       setProfile({
-        displayName: d.displayName || '',
+        displayName: d.displayName || session?.name || '',
         ffName: d.ffName || '',
         ffUid: d.ffUid || '',
         phone: d.phone || '',
       })
       setBalance(Number(d.balance || 0))
     }, () => {})
-  }, [uid])
+  }, [uid, session?.name])
 
   /* ---------- public tournaments ---------- */
   useEffect(() => {
@@ -127,7 +192,20 @@ export default function UserApp({ session }) {
     }, () => setLoading(false))
   }, [])
 
-  /* ---------- admin payment/download settings (persistent) ---------- */
+  /* ---------- every registration (live slot count + ladder) ---------- */
+  useEffect(() => {
+    return onSnapshot(collection(db, 'registrations'), (snap) => {
+      setAllRegs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    }, () => {})
+  }, [])
+
+  /* ---------- challenges ---------- */
+  useEffect(() => {
+    const q = query(collection(db, 'challenges'), orderBy('createdAt', 'desc'), limit(60))
+    return onSnapshot(q, s => setChallenges(s.docs.map(d => ({ id: d.id, ...d.data() }))), () => {})
+  }, [])
+
+  /* ---------- admin settings ---------- */
   useEffect(() => {
     return onSnapshot(doc(db, 'settings', 'app'), (snap) => setSettings(snap.exists() ? snap.data() : {}), () => {})
   }, [])
@@ -178,6 +256,48 @@ export default function UserApp({ session }) {
     return m
   }, [regs])
 
+  /* joined players per arena — updates the moment anyone joins */
+  const joinedByTournament = useMemo(() => {
+    const m = {}
+    allRegs.forEach(r => {
+      if (!r.tournamentId) return
+      if (r.status === 'refunded' || r.status === 'rejected' || r.status === 'cancelled') return
+      m[r.tournamentId] = (m[r.tournamentId] || 0) + 1
+    })
+    return m
+  }, [allRegs])
+
+  /* Fire Ladder: levels + leaderboard from real match results */
+  const ladder = useMemo(() => {
+    const byUser = {}
+    allRegs.forEach(r => {
+      if (!r.userId) return
+      const key = r.userId
+      const e = byUser[key] || { uid: key, name: '', kills: 0, wins: 0, matches: 0, prize: 0 }
+      e.name = r.ffName || r.displayName || e.name || 'Player'
+      e.kills += Number(r.kills || 0)
+      e.matches += 1
+      if (r.isWinner) e.wins += 1
+      e.prize += Number(r.prizeAmount || 0) + Number(r.winnerPrize || 0)
+      byUser[key] = e
+    })
+    return Object.values(byUser)
+      .map(e => ({ ...e, xp: e.kills * 10 + e.wins * 50 + e.matches * 5, level: Math.floor((e.kills * 10 + e.wins * 50 + e.matches * 5) / 100) + 1 }))
+      .sort((a, b) => b.xp - a.xp)
+  }, [allRegs])
+
+  const myLadder = ladder.find(e => e.uid === uid) || { kills: 0, wins: 0, matches: 0, xp: 0, level: 1 }
+
+  const myChallenges = useMemo(
+    () => challenges.filter(c => c.creatorId === uid || c.opponentId === uid),
+    [challenges, uid],
+  )
+  const openChallenges = useMemo(
+    () => challenges.filter(c => c.status === 'open' && c.creatorId !== uid),
+    [challenges, uid],
+  )
+  const activeChallenge = myChallenges.find(c => c.status === 'matched') || null
+
   /* ---------- actions ---------- */
   async function saveProfile(e) {
     e.preventDefault()
@@ -204,9 +324,12 @@ export default function UserApp({ session }) {
   async function confirmJoin() {
     if (!uid || !selected) return
     const fee = Number(selected.entryFee || 0)
+    const joined = joinedByTournament[selected.id] || 0
+    const slots = Number(selected.slots || 0)
     setBusy(true)
     setMsg('')
     try {
+      if (slots > 0 && joined >= slots) throw new Error('SLOTS_FULL')
       const payload = {
         tournamentId: selected.id,
         tournamentTitle: selected.title || 'Tournament',
@@ -221,6 +344,7 @@ export default function UserApp({ session }) {
         status: 'joined',
         refunded: false,
         prizePaid: false,
+        winnerPaid: false,
         updatedAt: serverTimestamp(),
       }
       if (fee > 0) {
@@ -243,6 +367,7 @@ export default function UserApp({ session }) {
         : 'আপনি সফলভাবে জয়েন করেছেন!')
     } catch (err) {
       if (err?.message === 'INSUFFICIENT_BALANCE') setMsg('ব্যালেন্স যথেষ্ট নয়। ওয়ালেটে ডিপোজিট করুন।')
+      else if (err?.message === 'SLOTS_FULL') setMsg('দুঃখিত—এই আরেনার সব স্লট ভরে গেছে।')
       else setMsg('জয়েন করা যায়নি: ' + (err?.message || 'unknown error'))
     } finally {
       setBusy(false)
@@ -311,14 +436,65 @@ export default function UserApp({ session }) {
     }
   }
 
+  async function makeChallenge(e) {
+    e.preventDefault()
+    setBusy(true); setMsg('')
+    try {
+      const id = await createChallenge({
+        user: { uid, name: profile.ffName || profile.displayName },
+        stake: challengeForm.stake,
+        mode: challengeForm.mode,
+      })
+      setMsg(`চ্যালেঞ্জ তৈরি হয়েছে (ID ${id.slice(0, 6)})। স্টেক ওয়ালেট থেকে হোল্ডে আছে।`)
+      setTab('challenge')
+    } catch (err) {
+      setMsg(err?.message === 'INSUFFICIENT_BALANCE' ? 'ব্যালেন্স যথেষ্ট নয়।' : 'চ্যালেঞ্জ তৈরি হয়নি: ' + (err?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function joinChallenge(ch) {
+    setBusy(true); setMsg('')
+    try {
+      await acceptChallenge(ch, { uid, name: profile.ffName || profile.displayName })
+      setMsg(`${ch.creatorName}-এর চ্যালেঞ্জ অ্যাকসেপ্ট হয়েছে। ম্যাচ চ্যাটে কথা বলুন।`)
+      setTab('challenge')
+    } catch (err) {
+      const map = {
+        NOT_OPEN: 'এই চ্যালেঞ্জ আর খালি নেই।',
+        OWN_CHALLENGE: 'নিজের চ্যালেঞ্জ অ্যাকসেপ্ট করা যায় না।',
+        INSUFFICIENT_BALANCE: 'ব্যালেন্স যথেষ্ট নয়।',
+      }
+      setMsg(map[err?.message] || 'অ্যাকসেপ্ট হয়নি: ' + (err?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function randomChallenge() {
+    if (openChallenges.length === 0) { setMsg('এখন কোনো র‍্যান্ডম চ্যালেঞ্জ খোলা নেই—নিজে একটা তৈরি করুন।'); return }
+    const pick = openChallenges[Math.floor(Math.random() * openChallenges.length)]
+    await joinChallenge(pick)
+  }
+
+  async function dropChallenge(ch) {
+    if (!confirm('চ্যালেঞ্জ বাতিল করবেন? স্টেক ফেরত যাবে।')) return
+    setBusy(true); setMsg('')
+    try {
+      await cancelChallenge(ch, 'ইউজার বাতিল করেছেন')
+      setMsg('চ্যালেঞ্জ বাতিল হয়েছে, স্টেক ফেরত দেওয়া হয়েছে।')
+    } catch (err) {
+      setMsg('বাতিল হয়নি: ' + (err?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
   const pendingDeposits = deposits.filter(d => (d.status || '') === 'pending').length
   const pendingWithdrawals = withdrawals.filter(w => (w.status || '') === 'pending').length
 
   return (
     <div className="app">
+      <Embers />
+
       <header className="header">
         <div className="brand">
-          <img className="logo-img" src="/logo.svg" alt="FF Fire Tour logo" />
+          <img className="logo-img" src="/logo.png" alt="FF Fire Tour logo" />
           <div style={{ flex: 1 }}>
             <h1>FF Fire Tour</h1>
             <p>Free Fire টুর্নামেন্ট প্ল্যাটফর্ম</p>
@@ -331,7 +507,7 @@ export default function UserApp({ session }) {
 
       <main className="content">
         {msg && tab !== 'profile' && (
-          <div className={/সফল|জমা হয়েছে|কেটে|নেওয়া হয়েছে|সেভ হয়েছে/.test(msg) ? 'success card' : 'error card'} style={{ marginBottom: 12 }}>{msg}</div>
+          <div className={/সফল|জমা হয়েছে|কেটে|নেওয়া হয়েছে|সেভ হয়েছে|তৈরি হয়েছে|অ্যাকসেপ্ট|ফেরত/.test(msg) ? 'success card' : 'error card'} style={{ marginBottom: 12 }}>{msg}</div>
         )}
 
         {tab === 'home' && (
@@ -343,7 +519,7 @@ export default function UserApp({ session }) {
               target="_blank"
               rel="noreferrer"
             >
-              <img src="/logo.svg" alt="FF Fire Tour app" />
+              <img src="/logo.png" alt="FF Fire Tour app" />
               <div className="install-text">
                 <b>Install Our App</b>
                 <span>Android APK — সরাসরি ডাউনলোড করুন</span>
@@ -352,10 +528,41 @@ export default function UserApp({ session }) {
             </a>
 
             <div className="hero">
-              <h2>Free Fire ম্যাচে জয়েন করুন</h2>
-              <div className="muted">ক্যাম্পেইন তৈরি হয় আগে, রুম আইডি ও পাসওয়ার্ড আসে ম্যাচের আগে। প্রতি কিলে প্রাইজ, ওয়ালেটে ডিপোজিট—সব এক অ্যাপে।</div>
-              <span className="pill">Firebase Connected • Mobile Ready</span>
+              <div className="row">
+                <div>
+                  <h2>Free Fire ম্যাচে জয়েন করুন</h2>
+                  <div className="muted">ক্যাম্পেইন আগে, রুম আইডি ম্যাচের আগে — প্রতি কিলে প্রাইজ।</div>
+                </div>
+                <span className="xp">LV {myLadder.level}</span>
+              </div>
+              <div className="meta" style={{ marginTop: 12 }}>
+                <div>ম্যাচ খেলা<strong>{myLadder.matches}</strong></div>
+                <div>মোট কিল<strong>{myLadder.kills}</strong></div>
+                <div>জয়<strong>{myLadder.wins}</strong></div>
+                <div>XP<strong>{myLadder.xp}</strong></div>
+              </div>
+              <span className="pill">Fire Ladder • Google / Email লগইন</span>
             </div>
+
+            {ladder.length > 1 && (
+              <div className="card">
+                <div className="row">
+                  <div style={{ fontWeight: 800 }}>🔥 Fire Ladder — টপ প্লেয়ার</div>
+                  <span className="badge gold">সিজন ১</span>
+                </div>
+                <div style={{ marginTop: 6 }}>
+                  {ladder.slice(0, 5).map((p, i) => (
+                    <div key={p.uid} className={`ladder-row ${i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : ''}`}>
+                      <span className="ladder-rank">{i + 1}</span>
+                      <span className="ladder-name">{(p.name || 'Player').slice(0, 18)}</span>
+                      <span className="ladder-stat">{p.kills} কিল • {p.wins} জয়</span>
+                      <span className="xp">LV {p.level}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <h3 className="section-title">সব টুর্নামেন্ট</h3>
             {loading && <div className="empty">লোড হচ্ছে...</div>}
             {!loading && tournaments.length === 0 && <div className="card empty">এখনো কোনো টুর্নামেন্ট নেই।</div>}
@@ -366,6 +573,10 @@ export default function UserApp({ session }) {
                 || parseTime(t.startAt) > 0 && Date.now() > parseTime(t.startAt)
               const fee = Number(t.entryFee || 0)
               const perKill = Number(t.perKillPrize || 0)
+              const slots = Number(t.slots || 0)
+              const joined = joinedByTournament[t.id] || 0
+              const left = slots > 0 ? Math.max(0, slots - joined) : null
+              const pct = slots > 0 ? Math.min(100, Math.round((joined / slots) * 100)) : 0
               return (
                 <div className="card" key={t.id}>
                   <div className="row">
@@ -383,8 +594,18 @@ export default function UserApp({ session }) {
                     <div>এন্ট্রি ফি<strong>{fee > 0 ? formatMoney(fee) : 'Free'}</strong></div>
                     <div>প্রতি কিল প্রাইজ<strong>{perKill > 0 ? formatMoney(perKill) : 'TBA'}</strong></div>
                     <div>প্রাইজ পুল<strong>{formatMoney(t.prizePool)}</strong></div>
-                    <div>স্লট<strong>{t.slots || '—'}</strong></div>
+                    <div>উইনার প্রাইজ<strong>{Number(t.winPrize || 0) > 0 ? formatMoney(t.winPrize) : 'TBA'}</strong></div>
                   </div>
+
+                  {slots > 0 && (
+                    <div>
+                      <div className="slotbar"><span style={{ width: `${pct}%` }} /></div>
+                      <div className="slotinfo">
+                        <span>জয়েন: <b>{joined}</b> / {slots}</span>
+                        <span>{left === 0 ? 'স্লট শেষ' : <>বাকি <b>{left}</b> স্লট</>}</span>
+                      </div>
+                    </div>
+                  )}
 
                   {t.rules && <div className="small" style={{ marginTop: 10 }}>নিয়ম: {t.rules}</div>}
 
@@ -405,14 +626,96 @@ export default function UserApp({ session }) {
 
                   <button
                     className="btn"
-                    disabled={closed || busy}
+                    disabled={closed || busy || (left === 0 && !reg)}
                     onClick={() => (reg ? setTab('my') : openJoin(t))}
                   >
-                    {reg ? 'আমার ম্যাচ দেখুন' : closed ? 'জয়েন বন্ধ' : (fee > 0 ? `জয়েন করুন (${formatMoney(fee)})` : 'ফ্রি জয়েন করুন')}
+                    {reg ? 'আমার ম্যাচ দেখুন' : closed ? 'জয়েন বন্ধ' : left === 0 ? 'স্লট শেষ' : (fee > 0 ? `জয়েন করুন (${formatMoney(fee)})` : 'ফ্রি জয়েন করুন')}
                   </button>
                 </div>
               )
             })}
+          </>
+        )}
+
+        {tab === 'challenge' && (
+          <>
+            <div className="hero">
+              <h2>র‍্যান্ডম চ্যালেঞ্জ</h2>
+              <div className="muted">
+                অন্য প্লেয়ারকে চ্যালেঞ্জ করুন—স্টেক আমাদের কাছে হোল্ডে থাকবে, ম্যাচ শেষে অ্যাডমিন রেজাল্ট দিলে পুরো পট বিজয়ী পাবে। দুজনের চ্যাটও এখানেই।
+              </div>
+              <button className="btn blue" style={{ marginTop: 12 }} disabled={busy} onClick={randomChallenge}>
+                🎲 র‍্যান্ডম চ্যালেঞ্জ নিন
+              </button>
+            </div>
+
+            <div className="card">
+              <div style={{ fontWeight: 800, marginBottom: 6 }}>নিজে চ্যালেঞ্জ খুলুন</div>
+              <form onSubmit={makeChallenge}>
+                <div className="field">
+                  <label>স্টেক (৳) — কমপক্ষে ১০৳</label>
+                  <input className="input" type="number" min="10" value={challengeForm.stake} onChange={e => setChallengeForm(f => ({ ...f, stake: e.target.value }))} />
+                </div>
+                <div className="field">
+                  <label>মোড</label>
+                  <select className="select" value={challengeForm.mode} onChange={e => setChallengeForm(f => ({ ...f, mode: e.target.value }))}>
+                    {MODES.map(m => <option key={m}>{m}</option>)}
+                  </select>
+                </div>
+                <button className="btn" type="submit" disabled={busy}>চ্যালেঞ্জ তৈরি করুন</button>
+              </form>
+              <div className="small" style={{ marginTop: 8 }}>স্টেক এখনই ওয়ালেট থেকে হোল্ড হবে, কেউ না নিলে বাতিল করে ফেরত নিতে পারবেন।</div>
+            </div>
+
+            {activeChallenge && (
+              <div className="card">
+                <div className="row">
+                  <div style={{ fontWeight: 800 }}>লাইভ চ্যালেঞ্জ</div>
+                  <span className="badge live">{formatMoney(activeChallenge.stake)} স্টেক</span>
+                </div>
+                <div className="small" style={{ marginTop: 6 }}>
+                  {activeChallenge.creatorName} vs {activeChallenge.opponentName} • {activeChallenge.mode}
+                </div>
+                <div className="small">পট: <b>{formatMoney(activeChallenge.escrow || Number(activeChallenge.stake || 0) * 2)}</b> — অ্যাডমিন রেজাল্ট দিলে বিজয়ী পাবে।</div>
+                <ChallengeChat ch={activeChallenge} uid={uid} me={profile.ffName || profile.displayName} />
+              </div>
+            )}
+
+            <h3 className="section-title">খোলা চ্যালেঞ্জ ({openChallenges.length})</h3>
+            {openChallenges.length === 0 && <div className="card empty">এখন কোনো খোলা চ্যালেঞ্জ নেই।</div>}
+            {openChallenges.map(c => (
+              <div className="card" key={c.id}>
+                <div className="row">
+                  <div style={{ fontWeight: 700 }}>{c.creatorName}</div>
+                  <span className="badge gold">{formatMoney(c.stake)}</span>
+                </div>
+                <div className="small" style={{ marginTop: 4 }}>{c.mode} • JO তারিখ: {formatDateTime(c.createdAt)}</div>
+                <button className="btn" disabled={busy} onClick={() => joinChallenge(c)}>অ্যাকসেপ্ট করুন ({formatMoney(c.stake)})</button>
+              </div>
+            ))}
+
+            <h3 className="section-title">আমার চ্যালেঞ্জ</h3>
+            {myChallenges.length === 0 && <div className="card empty">আপনার কোনো চ্যালেঞ্জ নেই।</div>}
+            {myChallenges.map(c => (
+              <div className="card" key={c.id}>
+                <div className="row">
+                  <div style={{ fontWeight: 700 }}>{c.mode} • {formatMoney(c.stake)}</div>
+                  <span className={`badge ${c.status === 'finished' ? 'upcoming' : c.status === 'cancelled' ? 'closed' : 'live'}`}>{c.status}</span>
+                </div>
+                <div className="small" style={{ marginTop: 4 }}>
+                  {c.creatorName}{c.opponentName ? ` vs ${c.opponentName}` : ' • প্রতিপক্ষের অপেক্ষায়'}
+                </div>
+                {c.status === 'finished' && (
+                  <div className="notice-prize" style={{ marginTop: 8 }}>
+                    বিজয়ী: <b>{c.winnerId === uid ? 'আপনি 🏆' : (c.winnerId === c.creatorId ? c.creatorName : c.opponentName)}</b> • প্রাইজ: <b>{formatMoney(c.prize || 0)}</b>
+                  </div>
+                )}
+                {c.status === 'cancelled' && <div className="notice-refund" style={{ marginTop: 8 }}>বাতিল — স্টেক ফেরত দেওয়া হয়েছে।</div>}
+                {(c.status === 'open' || c.status === 'matched') && (
+                  <button className="btn secondary" disabled={busy} onClick={() => dropChallenge(c)}>চ্যালেঞ্জ বাতিল করুন</button>
+                )}
+              </div>
+            ))}
           </>
         )}
 
@@ -553,6 +856,12 @@ export default function UserApp({ session }) {
                     </div>
                   )}
 
+                  {r.isWinner && (
+                    <div className="notice-prize" style={{ marginTop: 8 }}>
+                      🏆 {r.winPlace || 'Winner'} — <b>{formatMoney(r.winnerPrize || 0)}</b> ওয়ালেটে যোগ হয়েছে
+                    </div>
+                  )}
+
                   {r.adminNote && <div className="small" style={{ marginTop: 6 }}>নোট: {r.adminNote}</div>}
                 </div>
               )
@@ -560,25 +869,17 @@ export default function UserApp({ session }) {
           </>
         )}
 
-        {tab === 'download' && (
-          <>
-            <h3 className="section-title">অ্যাপ ডাউনলোড</h3>
-            <div className="card">
-              <div className="muted" style={{ marginBottom: 10 }}>FF Fire Tour অ্যাপ ইনস্টল করে আরও দ্রুত জয়েন করুন।</div>
-              <a className="btn" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href={settings.downloadAndroid || APK_URL} target="_blank" rel="noreferrer">Android APK ডাউনলোড (v1.1)</a>
-              <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settings.downloadIos || RELEASES_URL} target="_blank" rel="noreferrer">iOS অ্যাপ ডাউনলোড</a>
-              <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settings.downloadPc || RELEASES_URL} target="_blank" rel="noreferrer">PC Version ডাউনলোড</a>
-              {!settings.downloadAndroid && (
-                <div className="small" style={{ marginTop: 10 }}>অ্যাডমিন প্যানেল → সেটিংস থেকে আসল APK/iOS/PC লিংক বসিয়ে দিলে সবাই এখান থেকে নামাতে পারবে।</div>
-              )}
-            </div>
-          </>
-        )}
-
         {tab === 'profile' && (
           <>
             <h3 className="section-title">প্লেয়ার প্রোফাইল</h3>
             <div className="card">
+              <div className="row" style={{ marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 800 }}>{profile.displayName || session?.name || 'Player'}</div>
+                  <div className="small">{session?.email || session?.username || uid}</div>
+                </div>
+                <span className="xp">LV {myLadder.level}</span>
+              </div>
               <form onSubmit={saveProfile}>
                 <div className="field"><label>আপনার নাম</label><input className="input" value={profile.displayName} onChange={e => setProfile(p => ({ ...p, displayName: e.target.value }))} placeholder="আপনার নাম" /></div>
                 <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
@@ -587,7 +888,9 @@ export default function UserApp({ session }) {
                 <button className="btn" type="submit">প্রোফাইল সেভ করুন</button>
               </form>
               {profileMsg && <div className={/সফল|সেভ হয়েছে/.test(profileMsg) ? 'success' : 'error'}>{profileMsg}</div>}
-              <div className="small" style={{ marginTop: 12 }}>অ্যাকাউন্ট: {session?.username || uid} • ব্যালেন্স: {formatMoney(balance)}</div>
+              <div className="small" style={{ marginTop: 12 }}>ব্যালেন্স: {formatMoney(balance)} • ম্যাচ: {myLadder.matches} • কিল: {myLadder.kills}</div>
+              <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href={settings.downloadAndroid || APK_URL} target="_blank" rel="noreferrer">Android APK ডাউনলোড</a>
+              <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settings.downloadIos || RELEASES_URL} target="_blank" rel="noreferrer">iOS / PC ভার্সন</a>
               <button className="btn secondary" type="button" onClick={() => { clearSession(); window.location.reload() }}>লগআউট</button>
             </div>
           </>
@@ -595,7 +898,7 @@ export default function UserApp({ session }) {
       </main>
 
       {selected && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 30, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => !busy && setSelected(null)}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 30, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => !busy && setSelected(null)}>
           <div className="card" style={{ width: '100%', maxWidth: 480, margin: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: '88vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="row">
               <div style={{ fontWeight: 700, fontSize: 17 }}>{selected.title}</div>
@@ -609,7 +912,7 @@ export default function UserApp({ session }) {
               <div>আপনার ব্যালেন্স<strong>{formatMoney(balance)}</strong></div>
               <div>কাটা হবে<strong>{Number(selected.entryFee || 0) > 0 ? formatMoney(selected.entryFee) : 'ফ্রি'}</strong></div>
               <div>প্রতি কিল প্রাইজ<strong>{Number(selected.perKillPrize || 0) > 0 ? formatMoney(selected.perKillPrize) : 'TBA'}</strong></div>
-              <div>লাগবে<strong>FF নাম ও UID</strong></div>
+              <div>বাকি স্লট<strong>{Number(selected.slots || 0) > 0 ? Math.max(0, Number(selected.slots) - (joinedByTournament[selected.id] || 0)) : '—'}</strong></div>
             </div>
             <div className="small" style={{ marginTop: 8 }}>
               রুম আইডি ও পাসওয়ার্ড অ্যাডমিন ম্যাচ শুরুর আগে সেট করবেন; সময়মতো সেট না হলে ম্যাচ বাতিল হয়ে এন্ট্রি ফি ফেরত যাবে।

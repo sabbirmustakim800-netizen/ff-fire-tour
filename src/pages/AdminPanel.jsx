@@ -5,7 +5,8 @@ import {
 import { db } from '../firebase'
 import { formatDateTime, formatMoney, parseTime, regStatusLabel, toDateTimeLocal } from '../utils/helpers'
 import {
-  autoCancelIfExpired, cancelTournamentAndRefund, hasRoom, payKillPrize, refundRegistration,
+  autoCancelIfExpired, cancelChallenge, cancelTournamentAndRefund, hasRoom, payKillPrize,
+  payWinPrize, purgeFinishedArena, refundRegistration, settleChallenge,
 } from '../utils/engine'
 import { GAMES, MAPS, MATCH_TYPES, MODES } from '../utils/constants'
 
@@ -14,7 +15,7 @@ const ADMIN_CODE = 'Team1'
 
 const emptyTournament = {
   title: '', game: 'Free Fire', map: 'Bermuda', mode: 'Squad', matchType: 'Custom Room',
-  startAt: '', schedule: '', entryFee: '', prizePool: '', perKillPrize: '', slots: '',
+  startAt: '', schedule: '', entryFee: '', prizePool: '', perKillPrize: '', winPrize: '', slots: '',
   matchId: '', roomId: '', roomPassword: '', rules: '', status: 'upcoming',
 }
 
@@ -26,6 +27,8 @@ const emptySettings = {
 const TABS = [
   { id: 'tournaments', label: 'টুর্নামেন্ট' },
   { id: 'registrations', label: 'রেজিস্ট্রেশন' },
+  { id: 'winners', label: 'আরেনা উইনার' },
+  { id: 'challenges', label: 'চ্যালেঞ্জ' },
   { id: 'deposits', label: 'ডিপোজিট' },
   { id: 'withdrawals', label: 'উইথড্র' },
   { id: 'settings', label: 'সেটিংস' },
@@ -39,6 +42,47 @@ function StatusPill({ status }) {
   const cls = s === 'approved' ? 'upcoming' : s === 'rejected' || s === 'cancelled' ? 'closed'
     : s === 'refunded' ? 'refund' : 'live'
   return <span className={`badge ${cls}`}>{label}</span>
+}
+
+function WinnerRow({ r, tournament, busy, onPayKills, onPayWinner }) {
+  const perKill = Number(tournament?.perKillPrize || 0)
+  const winPrize = Number(tournament?.winPrize || 0)
+  const [kills, setKills] = useState(r.kills ?? '')
+  const k = Math.max(0, Math.floor(Number(kills) || 0))
+
+  return (
+    <div className="card">
+      <div className="row">
+        <div style={{ fontWeight: 700 }}>{r.ffName || r.displayName || 'Player'}</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {r.isWinner && <span className="badge gold">🏆 {r.winPlace || 'Winner'}</span>}
+          {r.prizePaid && <span className="badge upcoming">কিল পেইড</span>}
+        </div>
+      </div>
+      <div className="small" style={{ marginTop: 4 }}>UID: {r.ffUid} • ফি: {formatMoney(r.entryFee)}</div>
+      <div className="small">
+        কিল: <b>{r.kills ?? 0}</b> • কিল প্রাইজ: {formatMoney(r.prizeAmount || 0)} • উইনার প্রাইজ: {formatMoney(r.winnerPrize || 0)}
+      </div>
+
+      {!r.refunded && (
+        <>
+          <div className="killrow">
+            <label>কিল</label>
+            <input className="input" type="number" min="0" value={kills} onChange={e => setKills(e.target.value)} placeholder="0" />
+            <div className="killcalc">= <b>{formatMoney(k * perKill)}</b></div>
+          </div>
+          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <button className="btn" style={{ marginTop: 0 }} disabled={busy || r.prizePaid} onClick={() => onPayKills(r, k)}>
+              {r.prizePaid ? 'কিল পেইড ✓' : `কিল পে (${formatMoney(k * perKill)})`}
+            </button>
+            <button className="btn blue" style={{ marginTop: 0 }} disabled={busy || r.winnerPaid || winPrize <= 0} onClick={() => onPayWinner(r)}>
+              {r.winnerPaid ? 'বিজয়ী পেইড ✓' : `🏆 বিজয়ী (${formatMoney(winPrize)})`}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
 }
 
 function RegRow({ r, tournament, busy, onApprove, onReject, onRefund }) {
@@ -114,6 +158,8 @@ export default function AdminPanel() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [roomDraft, setRoomDraft] = useState({})
+  const [challenges, setChallenges] = useState([])
+  const [arenaId, setArenaId] = useState('')
 
   const autoCancelRef = useRef(new Set())
   const tournamentsRef = useRef([])
@@ -133,6 +179,9 @@ export default function AdminPanel() {
       }, () => {}),
       onSnapshot(query(collection(db, 'withdrawals'), orderBy('createdAt', 'desc')), s => {
         setWithdrawals(s.docs.map(d => ({ id: d.id, ...d.data() })))
+      }, () => {}),
+      onSnapshot(query(collection(db, 'challenges'), orderBy('createdAt', 'desc')), s => {
+        setChallenges(s.docs.map(d => ({ id: d.id, ...d.data() })))
       }, () => {}),
       onSnapshot(doc(db, 'settings', 'app'), s => {
         if (s.exists()) {
@@ -182,7 +231,24 @@ export default function AdminPanel() {
     return m
   }, [tournaments])
 
+  /* finished arenas disappear automatically 24h after their start time */
+  useEffect(() => {
+    if (!unlocked) return
+    let stopped = false
+    async function purge() {
+      for (const t of tournamentsRef.current) {
+        if (stopped) return
+        const done = await purgeFinishedArena(t).catch(() => false)
+        if (done) setNotice(`পুরনো আরেনা “${t.title}” অটো ডিলিট হয়েছে (রেজিস্ট্রেশনসহ)।`)
+      }
+    }
+    const id = setInterval(purge, 60000)
+    purge()
+    return () => { stopped = true; clearInterval(id) }
+  }, [unlocked])
+
   const pendingRegs = useMemo(() => regs.filter(r => !r.prizePaid && !r.refunded).length, [regs])
+  const liveChallenges = useMemo(() => challenges.filter(c => c.status !== 'finished' && c.status !== 'cancelled'), [challenges])
   const pendingDeposits = useMemo(() => deposits.filter(r => (r.status || '') === 'pending').length, [deposits])
   const pendingWithdrawals = useMemo(() => withdrawals.filter(r => (r.status || '') === 'pending').length, [withdrawals])
 
@@ -210,6 +276,7 @@ export default function AdminPanel() {
       entryFee: t.entryFee ?? '',
       prizePool: t.prizePool ?? '',
       perKillPrize: t.perKillPrize ?? '',
+      winPrize: t.winPrize ?? '',
       slots: t.slots || '',
       matchId: t.matchId || '',
       roomId: t.roomId || '',
@@ -236,6 +303,7 @@ export default function AdminPanel() {
         entryFee: form.entryFee === '' ? 0 : Number(form.entryFee),
         prizePool: form.prizePool === '' ? 0 : Number(form.prizePool),
         perKillPrize: form.perKillPrize === '' ? 0 : Number(form.perKillPrize),
+        winPrize: form.winPrize === '' ? 0 : Number(form.winPrize),
         slots: form.slots,
         matchId: form.matchId.trim(),
         roomId: form.roomId.trim(),
@@ -395,12 +463,73 @@ export default function AdminPanel() {
     await updateDoc(doc(db, 'withdrawals', w.id), { status: 'rejected', adminNote: 'রিকোয়েস্ট বাতিল করা হয়েছে।', reviewedAt: serverTimestamp() })
   }
 
+  async function payArenaKills(r, kills) {
+    const t = tById[r.tournamentId] || {}
+    setBusy(true); setNotice('')
+    try {
+      const amount = await payKillPrize(r, kills, Number(t.perKillPrize || 0))
+      setNotice(`${r.ffName || 'প্লেয়ার'}-কে ${kills} কিল × ${formatMoney(t.perKillPrize || 0)} = ${formatMoney(amount)} পে করা হয়েছে।`)
+    } catch (e2) {
+      const m = e2?.message
+      setNotice(m === 'ALREADY_PAID' ? 'এই প্লেয়ারকে আগেই পে করা হয়েছে।'
+        : m === 'REFUNDED' ? 'এই রেজিস্ট্রেশন রিফান্ড হয়ে গেছে।'
+          : 'সমস্যা: ' + (m || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function payArenaWinner(r) {
+    const t = tById[r.tournamentId] || {}
+    setBusy(true); setNotice('')
+    try {
+      const amount = await payWinPrize(r, Number(t.winPrize || 0), 'Winner')
+      setNotice(`🏆 ${r.ffName || 'প্লেয়ার'}-কে বিজয়ী প্রাইজ ${formatMoney(amount)} পে করা হয়েছে।`)
+    } catch (e2) {
+      setNotice(e2?.message === 'ALREADY_PAID' ? 'এই প্লেয়ারকে আগেই বিজয়ী প্রাইজ পে করা হয়েছে।' : 'সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function payAllKills(list) {
+    const t = tById[arenaId] || {}
+    setBusy(true); setNotice('')
+    let total = 0, count = 0
+    for (const r of list) {
+      if (r.prizePaid || r.refunded) continue
+      try {
+        total += await payKillPrize(r, r.kills ?? 0, Number(t.perKillPrize || 0))
+        count += 1
+      } catch { /* skip settled rows */ }
+    }
+    setBusy(false)
+    setNotice(`${count} জনকে মোট ${formatMoney(total)} কিল-প্রাইজ পে করা হয়েছে।`)
+  }
+
+  async function declareChallengeWinner(ch, winnerId) {
+    setBusy(true); setNotice('')
+    try {
+      const prize = await settleChallenge(ch, winnerId)
+      setNotice(`চ্যালেঞ্জ শেষ—বিজয়ীকে ${formatMoney(prize)} পে করা হয়েছে।`)
+    } catch (e2) {
+      setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function dropChallenge(ch) {
+    if (!confirm('চ্যালেঞ্জ বাতিল করে স্টেক ফেরত দেবেন?')) return
+    setBusy(true); setNotice('')
+    try {
+      await cancelChallenge(ch, 'অ্যাডমিন বাতিল করেছেন')
+      setNotice('চ্যালেঞ্জ বাতিল—স্টেক ফেরত দেওয়া হয়েছে।')
+    } catch (e2) {
+      setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
   if (!unlocked) {
     return (
       <div className="app">
         <header className="header">
           <div className="brand">
-            <img className="logo-img" src="/logo.svg" alt="FF Fire Tour" />
+            <img className="logo-img" src="/logo.png" alt="FF Fire Tour" />
             <div><h1>Admin Access</h1><p>FF Fire Tour Control</p></div>
           </div>
         </header>
@@ -423,7 +552,7 @@ export default function AdminPanel() {
     <div className="app" style={{ maxWidth: 720 }}>
       <header className="header">
         <div className="brand">
-          <img className="logo-img" src="/logo.svg" alt="FF Fire Tour" />
+          <img className="logo-img" src="/logo.png" alt="FF Fire Tour" />
           <div><h1>Admin Panel</h1><p>FF Fire Tour • টুর্নামেন্ট, ওয়ালেট ও পেমেন্ট</p></div>
         </div>
         <div className="tabs">
@@ -433,6 +562,7 @@ export default function AdminPanel() {
               {t.id === 'registrations' && pendingRegs > 0 ? ` (${pendingRegs})` : ''}
               {t.id === 'deposits' && pendingDeposits > 0 ? ` (${pendingDeposits})` : ''}
               {t.id === 'withdrawals' && pendingWithdrawals > 0 ? ` (${pendingWithdrawals})` : ''}
+              {t.id === 'challenges' && liveChallenges.length > 0 ? ` (${liveChallenges.length})` : ''}
             </button>
           ))}
         </div>
@@ -488,6 +618,7 @@ export default function AdminPanel() {
                   <div className="field"><label>এন্ট্রি ফি (৳)</label><input className="input" type="number" value={form.entryFee} onChange={e => setForm(f => ({ ...f, entryFee: e.target.value }))} /></div>
                   <div className="field"><label>প্রতি কিল প্রাইজ (৳)</label><input className="input" type="number" value={form.perKillPrize} onChange={e => setForm(f => ({ ...f, perKillPrize: e.target.value }))} placeholder="20" /></div>
                   <div className="field"><label>প্রাইজ পুল (৳)</label><input className="input" type="number" value={form.prizePool} onChange={e => setForm(f => ({ ...f, prizePool: e.target.value }))} /></div>
+                  <div className="field"><label>উইনার প্রাইজ — নির্দিষ্ট (৳)</label><input className="input" type="number" value={form.winPrize} onChange={e => setForm(f => ({ ...f, winPrize: e.target.value }))} placeholder="যেমন 500" /></div>
                 </div>
 
                 <div className="field"><label>নিয়ম/নোট</label><input className="input" value={form.rules} onChange={e => setForm(f => ({ ...f, rules: e.target.value }))} /></div>
@@ -562,6 +693,94 @@ export default function AdminPanel() {
                 onReject={rejectRegistration}
                 onRefund={refundRegistrationRow}
               />
+            ))}
+          </>
+        )}
+
+        {tab === 'winners' && (
+          <>
+            <h3 className="section-title">আরেনা উইনার লিস্ট</h3>
+            <div className="card">
+              <div className="small" style={{ marginBottom: 8 }}>
+                আরেনা বেছে নিন—সেই আরেনায় জয়েন করা সব প্লেয়ার, তাদের কিল ও রেওয়ার্ড এখানেই। দুটো রেওয়ার্ড সিস্টেম: প্রতি কিল প্রাইজ ও নির্দিষ্ট উইনার প্রাইজ।
+              </div>
+              <select className="select" value={arenaId} onChange={e => setArenaId(e.target.value)}>
+                <option value="">— আরেনা বাছুন —</option>
+                {tournaments.map(t => (
+                  <option key={t.id} value={t.id}>{t.title}{t.startAt ? ` • ${formatDateTime(t.startAt)}` : ''}</option>
+                ))}
+              </select>
+            </div>
+
+            {arenaId && (() => {
+              const t = tById[arenaId] || {}
+              const list = regs.filter(r => r.tournamentId === arenaId)
+              return (
+                <>
+                  <div className="card">
+                    <div className="row">
+                      <div style={{ fontWeight: 800 }}>{t.title}</div>
+                      <span className="badge gold">{list.length} জন জয়েন</span>
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      প্রতি কিল: {formatMoney(t.perKillPrize || 0)} • উইনার প্রাইজ: {formatMoney(t.winPrize || 0)}
+                    </div>
+                    <button className="btn" disabled={busy || list.length === 0} onClick={() => payAllKills(list)}>
+                      সব কিল পে করুন (Auto Settle)
+                    </button>
+                  </div>
+                  {list.length === 0 && <div className="card empty">এই আরেনায় এখনো কেউ জয়েন করেনি।</div>}
+                  {list.map(r => (
+                    <WinnerRow
+                      key={r.id}
+                      r={r}
+                      tournament={t}
+                      busy={busy}
+                      onPayKills={payArenaKills}
+                      onPayWinner={payArenaWinner}
+                    />
+                  ))}
+                </>
+              )
+            })()}
+          </>
+        )}
+
+        {tab === 'challenges' && (
+          <>
+            <h3 className="section-title">ইউজার চ্যালেঞ্জ ({challenges.length})</h3>
+            <div className="small" style={{ marginBottom: 10 }}>
+              দুজন প্লেয়ার স্টেক রেখে চ্যালেঞ্জ করেছে—রেজাল্ট দেখে বিজয়ী ঘোষণা করলে পুরো পট তার ওয়ালেটে যাবে।
+            </div>
+            {challenges.length === 0 && <div className="card empty">এখনো কোনো চ্যালেঞ্জ নেই।</div>}
+            {challenges.map(c => (
+              <div className="card" key={c.id}>
+                <div className="row">
+                  <div style={{ fontWeight: 700 }}>{c.creatorName} {c.opponentName ? `vs ${c.opponentName}` : '• প্রতিপক্ষের অপেক্ষায়'}</div>
+                  <span className={`badge ${c.status === 'finished' ? 'upcoming' : c.status === 'cancelled' ? 'closed' : 'live'}`}>{c.status}</span>
+                </div>
+                <div className="small" style={{ marginTop: 4 }}>
+                  স্টেক: {formatMoney(c.stake)} • পট: {formatMoney(c.escrow || Number(c.stake || 0) * 2)} • {c.mode}
+                </div>
+                {c.status === 'matched' && (
+                  <div className="row" style={{ gap: 8, marginTop: 10 }}>
+                    <button className="btn" style={{ marginTop: 0 }} disabled={busy} onClick={() => declareChallengeWinner(c, c.creatorId)}>
+                      {c.creatorName} জিতেছে
+                    </button>
+                    <button className="btn blue" style={{ marginTop: 0 }} disabled={busy} onClick={() => declareChallengeWinner(c, c.opponentId)}>
+                      {c.opponentName} জিতেছে
+                    </button>
+                  </div>
+                )}
+                {(c.status === 'open' || c.status === 'matched') && (
+                  <button className="btn secondary" disabled={busy} onClick={() => dropChallenge(c)}>বাতিল + স্টেক ফেরত</button>
+                )}
+                {c.status === 'finished' && (
+                  <div className="notice-prize" style={{ marginTop: 8 }}>
+                    বিজয়ী: <b>{c.winnerId === c.creatorId ? c.creatorName : c.opponentName}</b> • প্রাইজ: <b>{formatMoney(c.prize || 0)}</b>
+                  </div>
+                )}
+              </div>
             ))}
           </>
         )}
