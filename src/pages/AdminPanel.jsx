@@ -9,6 +9,7 @@ import {
   payWinPrize, purgeFinishedArena, refundRegistration, settleChallenge,
 } from '../utils/engine'
 import { GAMES, MAPS, MATCH_TYPES, MODES } from '../utils/constants'
+import { errorSound, successSound } from '../utils/sfx'
 
 const ACCESS_KEY = 'fffiretour_admin_access'
 const ADMIN_CODE = 'Team1'
@@ -443,16 +444,22 @@ export default function AdminPanel() {
       await runTransaction(db, async (tx) => {
         const ref = doc(db, 'withdrawals', w.id)
         const snap = await tx.get(ref)
-        if ((snap.data()?.status || '') !== 'pending') throw new Error('ALREADY_REVIEWED')
-        const userRef = doc(db, 'users', w.userId)
-        const userSnap = await tx.get(userRef)
-        const bal = Number(userSnap.data()?.balance || 0)
-        if (bal < Number(w.amount || 0)) throw new Error('INSUFFICIENT_BALANCE')
-        tx.update(userRef, { balance: bal - Number(w.amount || 0) })
+        const d = snap.data()
+        if ((d?.status || '') !== 'pending') throw new Error('ALREADY_REVIEWED')
+        if (!d.held) {
+          /* older requests were created before the hold — deduct now */
+          const userRef = doc(db, 'users', d.userId)
+          const userSnap = await tx.get(userRef)
+          const bal = Number(userSnap.data()?.balance || 0)
+          if (bal < Number(d.amount || 0)) throw new Error('INSUFFICIENT_BALANCE')
+          tx.update(userRef, { balance: bal - Number(d.amount || 0), updatedAt: serverTimestamp() })
+        }
         tx.update(ref, { status: 'approved', adminNote: 'পেমেন্ট পাঠিয়ে অ্যাপ্রুভ করা হয়েছে।', reviewedAt: serverTimestamp() })
       })
-      setNotice(`${formatMoney(w.amount)} উইথড্র অ্যাপ্রুভ হয়েছে ও ব্যালেন্স থেকে কাটা হয়েছে।`)
+      successSound()
+      setNotice(`${formatMoney(w.amount)} উইথড্র অ্যাপ্রুভ হয়েছে।`)
     } catch (e2) {
+      errorSound()
       setNotice(e2?.message === 'INSUFFICIENT_BALANCE'
         ? 'ইউজারের ব্যালেন্স যথেষ্ট নয়—উইথড্র অ্যাপ্রুভ করা যায়নি।'
         : 'সমস্যা: ' + (e2?.message || 'unknown'))
@@ -460,7 +467,30 @@ export default function AdminPanel() {
   }
 
   async function rejectWithdraw(w) {
-    await updateDoc(doc(db, 'withdrawals', w.id), { status: 'rejected', adminNote: 'রিকোয়েস্ট বাতিল করা হয়েছে।', reviewedAt: serverTimestamp() })
+    setNotice('')
+    try {
+      await runTransaction(db, async (tx) => {
+        const ref = doc(db, 'withdrawals', w.id)
+        const snap = await tx.get(ref)
+        const d = snap.data()
+        if (!d || (d.status || '') === 'rejected') return
+        if (d.held && !d.refunded) {
+          const userRef = doc(db, 'users', d.userId)
+          const userSnap = await tx.get(userRef)
+          const bal = Number(userSnap.data()?.balance || 0)
+          tx.set(userRef, { balance: bal + Number(d.amount || 0), updatedAt: serverTimestamp() }, { merge: true })
+        }
+        tx.update(ref, {
+          status: 'rejected',
+          refunded: Boolean(d.held),
+          adminNote: d.held ? 'রিকোয়েস্ট বাতিল—হোল্ড করা টাকা ওয়ালেটে ফেরত দেওয়া হয়েছে।' : 'রিকোয়েস্ট বাতিল করা হয়েছে।',
+          reviewedAt: serverTimestamp(),
+        })
+      })
+      setNotice(w.held ? `${formatMoney(w.amount)} ইউজারের ওয়ালেটে ফেরত দেওয়া হয়েছে।` : 'রিকোয়েস্ট বাতিল হয়েছে।')
+    } catch (e2) {
+      setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
+    }
   }
 
   async function payArenaKills(r, kills) {

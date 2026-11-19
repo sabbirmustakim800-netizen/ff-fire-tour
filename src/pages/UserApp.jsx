@@ -11,6 +11,7 @@ import {
   acceptChallenge, autoCancelIfExpired, cancelChallenge, createChallenge, hasRoom,
 } from '../utils/engine'
 import { MODES } from '../utils/constants'
+import { coinSound, errorSound, setSoundEnabled, soundEnabled, successSound } from '../utils/sfx'
 
 const TABS = [
   { id: 'home', label: 'টুর্নামেন্ট' },
@@ -159,9 +160,31 @@ export default function UserApp({ session }) {
   const [withdrawForm, setWithdrawForm] = useState({ amount: '', method: 'bKash', accountType: 'Personal', accountNumber: '' })
   const [challengeForm, setChallengeForm] = useState({ stake: '50', mode: 'Solo' })
 
+  const [sound, setSound] = useState(() => soundEnabled())
+  const [nano, setNano] = useState([])
+  const prevBalance = useRef(null)
+
   const autoCancelRef = useRef(new Set())
   const tournamentsRef = useRef([])
   tournamentsRef.current = tournaments
+
+  /* nano transaction effect — floats +৳ / -৳ whenever the wallet changes */
+  useEffect(() => {
+    if (prevBalance.current === null) { prevBalance.current = balance; return }
+    const delta = balance - prevBalance.current
+    prevBalance.current = balance
+    if (!delta) return
+    coinSound(delta > 0)
+    const id = `${Date.now()}-${Math.random()}`
+    setNano(list => [...list, { id, delta }])
+    setTimeout(() => setNano(list => list.filter(n => n.id !== id)), 1700)
+  }, [balance])
+
+  function toggleSound() {
+    const next = !sound
+    setSound(next)
+    setSoundEnabled(next)
+  }
 
   /* ---------- live user doc (profile + wallet balance) ---------- */
   useEffect(() => {
@@ -362,10 +385,12 @@ export default function UserApp({ session }) {
       }
       setSelected(null)
       setTab('my')
+      successSound()
       setMsg(fee > 0
         ? `ওয়ালেট থেকে ${formatMoney(fee)} কেটে নেওয়া হয়েছে। রুম আইডি ও পাসওয়ার্ড অ্যাডমিন শুরুর আগে সেট করবেন।`
         : 'আপনি সফলভাবে জয়েন করেছেন!')
     } catch (err) {
+      errorSound()
       if (err?.message === 'INSUFFICIENT_BALANCE') setMsg('ব্যালেন্স যথেষ্ট নয়। ওয়ালেটে ডিপোজিট করুন।')
       else if (err?.message === 'SLOTS_FULL') setMsg('দুঃখিত—এই আরেনার সব স্লট ভরে গেছে।')
       else setMsg('জয়েন করা যায়নি: ' + (err?.message || 'unknown error'))
@@ -398,6 +423,7 @@ export default function UserApp({ session }) {
         createdAt: serverTimestamp(),
       })
       setDepositForm({ amount: '', method: depositForm.method, senderNumber: '', trxId: '' })
+      successSound()
       setMsg('ডিপোজিট রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন যাচাই করে ব্যালেন্স যোগ করবেন।')
     } catch (err) {
       setMsg('ডিপোজিট জমা দেওয়া যায়নি: ' + (err?.message || 'unknown error'))
@@ -416,21 +442,37 @@ export default function UserApp({ session }) {
     setBusy(true)
     setMsg('')
     try {
-      await addDoc(collection(db, 'withdrawals'), {
-        userId: uid,
-        userName: profile.displayName || profile.ffName || 'Player',
-        ffUid: profile.ffUid || '',
-        amount,
-        method: withdrawForm.method,
-        accountType: withdrawForm.accountType,
-        accountNumber: withdrawForm.accountNumber.trim(),
-        status: 'pending',
-        createdAt: serverTimestamp(),
+      /* the amount is held (deducted) immediately so nobody can ask for more
+         than they actually have; it is refunded automatically if rejected */
+      const userRef = doc(db, 'users', uid)
+      const wRef = doc(collection(db, 'withdrawals'))
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef)
+        const bal = Number(snap.data()?.balance || 0)
+        if (bal < amount) throw new Error('INSUFFICIENT_BALANCE')
+        tx.update(userRef, { balance: bal - amount, updatedAt: serverTimestamp() })
+        tx.set(wRef, {
+          userId: uid,
+          userName: profile.displayName || profile.ffName || 'Player',
+          ffUid: profile.ffUid || '',
+          amount,
+          method: withdrawForm.method,
+          accountType: withdrawForm.accountType,
+          accountNumber: withdrawForm.accountNumber.trim(),
+          status: 'pending',
+          held: true,
+          heldAmount: amount,
+          createdAt: serverTimestamp(),
+        })
       })
       setWithdrawForm({ amount: '', method: withdrawForm.method, accountType: withdrawForm.accountType, accountNumber: '' })
-      setMsg('উইথড্র রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন ম্যানুয়ালি পেমেন্ট পাঠাবেন।')
+      successSound()
+      setMsg(`${formatMoney(amount)} হোল্ডে রাখা হয়েছে। অ্যাডমিন পেমেন্ট পাঠিয়ে অ্যাপ্রুভ করলে রিকোয়েস্ট শেষ হবে।`)
     } catch (err) {
-      setMsg('উইথড্র জমা দেওয়া যায়নি: ' + (err?.message || 'unknown error'))
+      errorSound()
+      setMsg(err?.message === 'INSUFFICIENT_BALANCE'
+        ? 'ব্যালেন্স যথেষ্ট নয়—যত টাকা আছে তার বেশি উইথড্র করা যাবে না।'
+        : 'উইথড্র জমা দেওয়া যায়নি: ' + (err?.message || 'unknown error'))
     } finally {
       setBusy(false)
     }
@@ -499,6 +541,12 @@ export default function UserApp({ session }) {
             <h1>FF Fire Tour</h1>
             <p>Free Fire টুর্নামেন্ট প্ল্যাটফর্ম</p>
           </div>
+          <button
+            className="sound-chip"
+            onClick={toggleSound}
+            title={sound ? 'সাউন্ড বন্ধ করুন' : 'সাউন্ড চালু করুন'}
+            aria-label="sound"
+          >{sound ? '🔊' : '🔇'}</button>
           <button className="wallet-chip" onClick={() => setTab('wallet')}>
             {formatMoney(balance)}
           </button>
@@ -770,7 +818,9 @@ export default function UserApp({ session }) {
                 <div className="field"><label>অ্যাকাউন্ট নম্বর</label><input className="input" value={withdrawForm.accountNumber} onChange={e => setWithdrawForm(f => ({ ...f, accountNumber: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
                 <button className="btn secondary" type="submit" disabled={busy}>{busy ? 'পাঠানো হচ্ছে...' : 'উইথড্র রিকোয়েস্ট পাঠান'}</button>
               </form>
-              <div className="small" style={{ marginTop: 8 }}>অ্যাডমিন ম্যানুয়ালি পেমেন্ট পাঠিয়ে অ্যাপ্রুভ করবেন।</div>
+              <div className="small" style={{ marginTop: 8 }}>
+                রিকোয়েস্ট দেওয়ার সাথে সাথে টাকা হোল্ড হবে (ব্যালেন্স থেকে কাটা থাকবে)। অ্যাডমিন রিজেক্ট করলে অটো ফেরত যাবে।
+              </div>
             </div>
 
             <h3 className="section-title">ডিপোজিট হিস্ট্রি {pendingDeposits > 0 && <span className="badge live">{pendingDeposits} pending</span>}</h3>
@@ -924,6 +974,15 @@ export default function UserApp({ session }) {
           </div>
         </div>
       )}
+
+      <div className="nano-layer" aria-hidden="true">
+        {nano.map(n => (
+          <div key={n.id} className={`nano-float ${n.delta > 0 ? 'up' : 'down'}`}>
+            <span className="nano-amount">{n.delta > 0 ? '+' : '−'}{formatMoney(Math.abs(n.delta))}</span>
+            <span className="nano-spark" />
+          </div>
+        ))}
+      </div>
 
       <nav className="nav">
         {TABS.map(t => (

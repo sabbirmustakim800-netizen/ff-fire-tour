@@ -145,6 +145,17 @@ label { font-size:13px; color:#c9d5e8; }
 .ladder-stat { font-size:11px; color:#93a2bd; }
 .xp { font-size:10.5px; font-weight:800; color:#1a1206; background: linear-gradient(135deg,var(--gold),var(--gold-2)); padding:2px 7px; border-radius:999px; }
 
+/* nano transactions + sound chip */
+.sound-chip { border:1px solid #2b3549; background:#151c29; border-radius:999px; width:34px; height:34px; display:flex; align-items:center; justify-content:center; font-size:14px; cursor:pointer; margin-right:6px; }
+.nano-layer { position: fixed; inset: 0; pointer-events: none; z-index: 40; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.nano-float { position: relative; display:flex; flex-direction:column; align-items:center; animation: nanoFloat 1.7s ease-out forwards; }
+.nano-amount { font-size: 26px; font-weight: 900; letter-spacing: 0.5px; text-shadow: 0 0 14px rgba(0,0,0,0.6); }
+.nano-float.up .nano-amount { color:#8ef5a4; text-shadow: 0 0 18px rgba(34,197,94,0.65); }
+.nano-float.down .nano-amount { color:#ffb27a; text-shadow: 0 0 18px rgba(255,106,31,0.65); }
+.nano-spark { width: 140px; height: 140px; margin-top: -110px; border-radius: 50%; background: radial-gradient(circle, rgba(246,196,69,0.55), rgba(255,106,31,0.18) 45%, transparent 70%); animation: nanoSpark 1.1s ease-out forwards; }
+@keyframes nanoFloat { 0% { opacity:0; transform: translateY(28px) scale(0.6); } 18% { opacity:1; transform: translateY(0) scale(1.15); } 45% { transform: translateY(-10px) scale(1); } 100% { opacity:0; transform: translateY(-70px) scale(0.95); } }
+@keyframes nanoSpark { 0% { transform: scale(0.3); opacity: 0.9; } 100% { transform: scale(1.7); opacity: 0; } }
+
 /* chat */
 .chat { margin-top:10px; border:1px solid var(--line); border-radius:12px; background: rgba(6,8,14,0.85); overflow:hidden; }
 .chat-head { padding:8px 10px; font-size:12px; font-weight:700; border-bottom:1px solid var(--line); color:#c9d5e8; }
