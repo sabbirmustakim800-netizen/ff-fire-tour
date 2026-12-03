@@ -61,10 +61,23 @@ export function authError(e) {
 
 /* ---------------- profile bootstrap ---------------- */
 
+function autoUsername(fbUser, extra = {}) {
+  const source = extra.name || fbUser.displayName || (fbUser.email || '').split('@')[0] || 'player'
+  const base = source.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 12) || 'player'
+  const tail = String(fbUser.uid || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4).toLowerCase() || 'ff'
+  return `${base}_${tail}`
+}
+
+function autoReferralCode(fbUser) {
+  const tail = String(fbUser.uid || '').replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()
+  return `FF${tail || 'TOUR'}`
+}
+
 async function ensureProfile(fbUser, extra = {}) {
   const uid = fbUser.uid
   const ref = doc(db, 'users', uid)
   const snap = await getDoc(ref)
+  const username = autoUsername(fbUser, extra)
   const base = {
     displayName: extra.name || fbUser.displayName || (fbUser.email || '').split('@')[0],
     email: fbUser.email || '',
@@ -75,10 +88,15 @@ async function ensureProfile(fbUser, extra = {}) {
   if (!snap.exists()) {
     await setDoc(ref, {
       ...base,
+      uid,
+      username,
+      referralCode: autoReferralCode(fbUser),
       ffName: extra.ffName || '',
+      ign: extra.ffName || '',
       ffUid: extra.ffUid || '',
       phone: extra.phone || '',
       balance: 0,
+      role: 'player',
       createdAt: serverTimestamp(),
     }, { merge: true })
   } else {
@@ -86,7 +104,8 @@ async function ensureProfile(fbUser, extra = {}) {
   }
   return {
     uid,
-    username: fbUser.email || uid,
+    username: snap.exists() ? (snap.data()?.username || username) : username,
+    referralCode: snap.exists() ? (snap.data()?.referralCode || autoReferralCode(fbUser)) : autoReferralCode(fbUser),
     name: base.displayName,
     email: fbUser.email || '',
     photoURL: fbUser.photoURL || '',

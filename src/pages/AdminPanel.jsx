@@ -7,7 +7,9 @@ import { formatDateTime, formatMoney, parseTime, toDateTimeLocal } from '../util
 import {
   autoCancelIfExpired, cancelChallenge, cancelTournamentAndRefund, deleteArenaDeep, hasRoom,
   payKillPrize, payWinPrize, purgeFinishedArena, refundRegistration, settleChallenge,
+  settleMatchResults,
 } from '../utils/engine'
+import { calcRowPayout, matchRegistration, parseResultText } from '../utils/resultParser'
 import { GAMES, MAPS, MATCH_TYPES, MODES } from '../utils/constants'
 import { errorSound, successSound } from '../utils/sfx'
 
@@ -31,6 +33,7 @@ const TABS = [
   { id: 'registrations', label: 'জয়েন', icon: '👥' },
   { id: 'winners', label: 'উইনার', icon: '🏆' },
   { id: 'challenges', label: 'চ্যালেঞ্জ', icon: '⚔️' },
+  { id: 'results', label: 'রেজাল্ট', icon: '📋' },
   { id: 'deposits', label: 'ডিপোজিট', icon: '↑' },
   { id: 'withdrawals', label: 'উইথড্র', icon: '↓' },
   { id: 'settings', label: 'সেটিংস', icon: '⚙' },
@@ -184,6 +187,128 @@ function WinnerRow({ r, tournament, busy, onPayKills, onPayWinner }) {
         </>
       )}
     </div>
+  )
+}
+
+function ResultsTab({ tournaments, regs, busy, onPublish }) {
+  const [arenaId, setArenaId] = useState('')
+  const [text, setText] = useState('')
+  const [rows, setRows] = useState([])
+  const [payWinner, setPayWinner] = useState(true)
+
+  const arena = tournaments.find(t => t.id === arenaId) || {}
+  const perKill = Number(arena.perKillPrize || 0)
+  const winPrize = Number(arena.winPrize || 0)
+  const arenaRegs = useMemo(() => regs.filter(r => r.tournamentId === arenaId), [regs, arenaId])
+
+  const preview = useMemo(
+    () => rows.map(row => ({ row, reg: matchRegistration(row, arenaRegs) })),
+    [rows, arenaRegs],
+  )
+
+  const totals = useMemo(() => preview.reduce((acc, p) => {
+    const pay = calcRowPayout(p.row, { perKill, winPrize, payWinner })
+    return {
+      amount: acc.amount + (p.reg ? pay.total : 0),
+      matched: acc.matched + (p.reg ? 1 : 0),
+    }
+  }, { amount: 0, matched: 0 }), [preview, perKill, winPrize, payWinner])
+
+  function parse() {
+    setRows(parseResultText(text))
+  }
+
+  function publish() {
+    if (!arenaId) return
+    if (!confirm(`${totals.matched} জনকে মোট ${formatMoney(totals.amount)} পে করবেন? একই রেজাল্ট দুইবার পাবলিশ করলেও ডাবল পেমেন্ট হবে না।`)) return
+    onPublish(arena, rows, payWinner)
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <div className="panel-title">রেজাল্ট পেস্ট → অটো কিল পে-আউট</div>
+            <div className="panel-sub">গেমের রেজাল্ট স্ক্রিন থেকে টেক্সট কপি করে এখানে পেস্ট করুন</div>
+          </div>
+          <span className="badge gold">AUTO</span>
+        </div>
+
+        <div className="field">
+          <label>আরেনা</label>
+          <select className="select" value={arenaId} onChange={e => { setArenaId(e.target.value); setRows([]) }}>
+            <option value="">— আরেনা বাছুন —</option>
+            {tournaments.map(t => (
+              <option key={t.id} value={t.id}>{t.title}{t.startAt ? ` • ${formatDateTime(t.startAt)}` : ''}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="small" style={{ marginBottom: 6 }}>
+          প্রতি কিল {formatMoney(perKill)} • উইনার প্রাইজ {formatMoney(winPrize)} • জয়েন {arenaRegs.length} জন
+        </div>
+
+        <textarea
+          className="result-textarea"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder={'1. Sabbir 12\n2. Rakib (456789123) - 8 kills\n3. Nayeem | 456789124 | 5'}
+        />
+
+        <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0' }}>
+          <input type="checkbox" checked={payWinner} onChange={e => setPayWinner(e.target.checked)} />
+          র‍্যাঙ্ক ১ কে উইনার প্রাইজও দিন
+        </label>
+
+        <div className="panel-actions">
+          <button className="btn sm" type="button" disabled={!text.trim()} onClick={parse}>পার্স করুন</button>
+          <button className="btn secondary sm" type="button" disabled={busy || !rows.length} onClick={() => { setText(''); setRows([]) }}>ক্লিয়ার</button>
+        </div>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="panel">
+          <div className="panel-head">
+            <div className="panel-title">প্রিভিউ</div>
+            <span className="badge">{totals.matched} / {rows.length} মিলেছে</span>
+          </div>
+          <table className="result-table">
+            <thead>
+              <tr><th>প্লেয়ার</th><th>কিল</th><th>র‍্যাঙ্ক</th><th className="num">পেমেন্ট</th></tr>
+            </thead>
+            <tbody>
+              {preview.map((p, i) => {
+                const pay = calcRowPayout(p.row, { perKill, winPrize, payWinner })
+                return (
+                  <tr key={`${p.row.uid || p.row.name}-${i}`} className={p.reg ? '' : 'unmatched'}>
+                    <td>
+                      <div style={{ fontWeight: 700 }}>{p.reg?.ffName || p.row.name || '—'}</div>
+                      <div className="small">{p.row.uid || p.reg?.ffUid || 'UID নেই'}{p.reg ? '' : ' • মেলেনি'}</div>
+                    </td>
+                    <td>{p.row.kills}</td>
+                    <td>{p.row.rank ?? '—'}</td>
+                    <td className="num">{p.reg ? formatMoney(pay.total) : '—'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+
+          <div className="result-total">
+            <span>মোট পেমেন্ট</span>
+            <span>{formatMoney(totals.amount)}</span>
+          </div>
+
+          <button className="btn" type="button" disabled={busy || !totals.matched} onClick={publish}>
+            {busy ? 'পে হচ্ছে...' : 'Publish Result & Pay'}
+          </button>
+          <div className="small" style={{ marginTop: 8 }}>
+            প্রতিটি পেমেন্ট payout_{'{'}matchId{'}'}_{'{'}registrationId{'}'} আইডিতে সেভ হয়—তাই ভুলে দুইবার চাপলেও টাকা দুইবার যাবে না।
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -491,7 +616,7 @@ export default function AdminPanel() {
     } catch (e2) {
       errorSound()
       setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
-    }
+    } finally { setBusy(false) }
   }
 
   async function rejectDeposit(d) {
@@ -606,6 +731,27 @@ export default function AdminPanel() {
     } finally { setBusy(false) }
   }
 
+  async function publishResults(arena, rows, payWinner) {
+    if (!arena?.id) return
+    setBusy(true); setNotice('')
+    try {
+      const res = await settleMatchResults({
+        tournament: arena,
+        rows,
+        regs: regs.filter(r => r.tournamentId === arena.id),
+        payWinner,
+      })
+      successSound()
+      const parts = [`${res.paid} জনকে মোট ${formatMoney(res.total)} পে হয়েছে`]
+      if (res.skipped) parts.push(`${res.skipped} জন আগেই পেইড/স্কিপ`)
+      if (res.unmatched) parts.push(`${res.unmatched} লাইন মেলেনি`)
+      setNotice('রেজাল্ট পাবলিশ — ' + parts.join(' • '))
+    } catch (e2) {
+      errorSound()
+      setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
   async function dropChallenge(ch) {
     if (!confirm('চ্যালেঞ্জ বাতিল করে স্টেক ফেরত দেবেন?')) return
     setBusy(true); setNotice('')
@@ -652,7 +798,7 @@ export default function AdminPanel() {
             <h1>কন্ট্রোল প্যানেল</h1>
             <p>আরেনা • ওয়ালেট • রিওয়ার্ড</p>
           </div>
-          <button className="sound-chip" title="লক করুন" onClick={() => { sessionStorage.removeItem(ACCESS_KEY); setUnlocked(false) }}>🔒</button>
+          <button className="sound-chip" title="লক করুন" onClick={() => { sessionStorage.removeItem(ACCESS_KEY); window.location.reload() }}>🔒</button>
         </div>
         <nav className="admin-nav">
           {TABS.map(t => {
@@ -923,6 +1069,10 @@ export default function AdminPanel() {
               </div>
             ))}
           </>
+        )}
+
+        {tab === 'results' && (
+          <ResultsTab tournaments={tournaments} regs={regs} busy={busy} onPublish={publishResults} />
         )}
 
         {tab === 'deposits' && (
