@@ -1,0 +1,112 @@
+rules_version = '2';
+
+// FF Fire Tour — production rules.
+//
+// Admin = the account stored in config/adminOwner. The app writes that document
+// the first time the admin panel is opened with the access code, so no email is
+// hardcoded here. Any other account is a normal player.
+//
+// Players may spend (balance can only go down) and may not touch another
+// player's wallet, prize flags or arena/room data. Everything that credits money
+// (kill prize, winner prize, deposit approval, refunds) needs an admin session.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function ownerDoc() {
+      return get(/databases/$(database)/documents/config/adminOwner).data;
+    }
+
+    function isAdmin() {
+      return signedIn() && ownerDoc().uid == request.auth.uid;
+    }
+
+    // The one admin owner: created once, never edited or deleted.
+    match /config/adminOwner {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 3;
+      allow update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid;
+      // Own profile fields are editable; balance may only be lowered by the
+      // player (entry fee, withdrawal hold, challenge stake) and raised by admin.
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'balance', 'updatedAt', 'displayName', 'ffName', 'ign', 'ffUid',
+             'phone', 'photoURL', 'username', 'referralCode'
+           ])
+        && request.resource.data.balance <= resource.data.balance
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Public catalogue.
+    match /tournaments/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /registrations/{id} {
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /deposits/{id} {
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /withdrawals/{id} {
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /challenges/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.creatorId == request.auth.uid;
+      // Accepting a challenge touches opponentId, matched status and escrow.
+      allow update: if isAdmin() || (
+        signedIn() && (resource.data.creatorId == request.auth.uid
+                    || resource.data.opponentId == request.auth.uid)
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /payouts/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /transactions/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Old username/password accounts map — server-only.
+    match /accounts/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
