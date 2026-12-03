@@ -52,6 +52,15 @@ export default function AuthScreen({ onAuth }) {
     }
   }
 
+  function guest() {
+    onAuth({
+      uid: '',
+      guest: true,
+      name: 'Guest',
+      guestId: `g_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    })
+  }
+
   return (
     <div className="app">
       <div className="embers" aria-hidden="true">
@@ -150,6 +159,13 @@ export default function AuthScreen({ onAuth }) {
                 </>
               )}
           </div>
+        </div>
+
+        <button className="btn guest" type="button" onClick={guest} disabled={busy}>
+          👤 গেস্ট হিসেবে কন্টিনিউ করুন
+        </button>
+        <div className="small center" style={{ marginTop: 6, marginBottom: 4 }}>
+          অ্যাকাউন্ট ছাড়াই সব টুর্নামেন্ট দেখতে পারবেন। জয়েন, ওয়ালেট বা প্রোফাইলের জন্য লগইন লাগবে।
         </div>
       </main>
     </div>
