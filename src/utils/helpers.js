@@ -1,3 +1,28 @@
+/** Clipboard helper with an old-browser fallback. Resolves true on success. */
+export async function copyText(text) {
+  const value = String(text ?? '')
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch { /* fall through to the textarea trick */ }
+  try {
+    const el = document.createElement('textarea')
+    el.value = value
+    el.setAttribute('readonly', '')
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(el)
+    return ok
+  } catch {
+    return false
+  }
+}
+
 export function formatMoney(v) {
   if (v === null || v === undefined || v === '') return 'TBA'
   const n = Number(v)

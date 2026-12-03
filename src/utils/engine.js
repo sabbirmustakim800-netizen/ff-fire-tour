@@ -3,6 +3,7 @@ import {
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { parseTime } from './helpers'
+import { calcRowPayout, matchRegistration } from './resultParser'
 
 export const CHALLENGE_MIN_STAKE = 10
 export const ARENA_RETENTION_HOURS = 24
@@ -324,4 +325,108 @@ export async function cancelChallenge(ch, reason = 'চ্যালেঞ্জ 
   })
 
   return true
+}
+
+/* ---------------------- copy-paste results -> auto payout ---------------------- */
+
+/**
+ * Pays one parsed result row exactly once.
+ * The payout document id (payout_{matchId}_{registrationId}) is the idempotency
+ * key, so publishing the same result text twice can never pay twice.
+ */
+export async function publishResultPayout({ tournament, reg, row, perKill, winPrize, payWinner = true }) {
+  const matchId = tournament?.id
+  if (!matchId || !reg?.id) throw new Error('MISSING_MATCH')
+
+  const kills = Math.max(0, Math.floor(Number(row?.kills) || 0))
+  const rank = row?.rank || null
+  const { killAmount, bonus, total } = calcRowPayout(row, { perKill, winPrize, payWinner })
+
+  const payoutRef = doc(db, 'payouts', `payout_${matchId}_${reg.id}`)
+  const regRef = doc(db, 'registrations', reg.id)
+  let outcome = 'skipped'
+  let amount = 0
+
+  await runTransaction(db, async (tx) => {
+    const pSnap = await tx.get(payoutRef)
+    if (pSnap.exists()) { outcome = 'already-paid'; return }
+
+    const rSnap = await tx.get(regRef)
+    const d = rSnap.data()
+    if (!d) { outcome = 'missing'; return }
+    if (d.refunded) { outcome = 'refunded'; return }
+    if (!d.userId) { outcome = 'no-user'; return }
+    if (d.prizePaid || d.winnerPaid) { outcome = 'already-paid'; return }
+
+    const userRef = doc(db, 'users', d.userId)
+    const userSnap = await tx.get(userRef)
+    const bal = Number(userSnap.data()?.balance || 0)
+    if (total > 0) tx.set(userRef, { balance: bal + total, updatedAt: serverTimestamp() }, { merge: true })
+
+    tx.update(regRef, {
+      status: 'completed',
+      kills,
+      rank,
+      perKillPrize: Number(perKill) || 0,
+      prizeAmount: killAmount,
+      prizePaid: true,
+      prizePaidAt: serverTimestamp(),
+      isWinner: rank === 1,
+      winPlace: rank === 1 ? 'Winner' : '',
+      winnerPrize: bonus,
+      winnerPaid: bonus > 0,
+      winnerPaidAt: bonus > 0 ? serverTimestamp() : null,
+      resultPaidAt: serverTimestamp(),
+      adminNote: `রেজাল্ট থেকে অটো পে — ${kills} কিল × ${Number(perKill) || 0}৳${bonus > 0 ? ` + বিজয়ী বোনাস ${bonus}৳` : ''} = ${total}৳`,
+    })
+
+    tx.set(payoutRef, {
+      matchId, uid: d.userId, registrationId: reg.id, tournamentTitle: tournament.title || '',
+      kills, rank, killAmount, bonus, amount: total, status: 'paid', processedAt: serverTimestamp(),
+    })
+
+    const txRef = doc(collection(db, 'transactions'))
+    tx.set(txRef, {
+      uid: d.userId, type: 'match-payout', amount: total,
+      previousBalance: bal, newBalance: bal + total,
+      referenceId: payoutRef.id, matchId, createdAt: serverTimestamp(),
+    })
+
+    amount = total
+    outcome = 'paid'
+  })
+
+  return { outcome, amount }
+}
+
+/**
+ * Parses-then-pays a whole pasted result list for one arena.
+ * Returns { paid, skipped, unmatched, total, rows }.
+ */
+export async function settleMatchResults({ tournament, rows, regs, payWinner = true }) {
+  const perKill = Number(tournament?.perKillPrize || 0)
+  const winPrize = Number(tournament?.winPrize || 0)
+  const list = Array.isArray(regs) ? regs : []
+  const results = []
+  let paid = 0
+  let skipped = 0
+  let unmatched = 0
+  let total = 0
+
+  for (const row of rows || []) {
+    const reg = matchRegistration(row, list)
+    if (!reg) { unmatched += 1; results.push({ row, reg: null, outcome: 'unmatched', amount: 0 }); continue }
+    try {
+      const res = await publishResultPayout({ tournament, reg, row, perKill, winPrize, payWinner })
+      if (res.outcome === 'paid') { paid += 1; total += res.amount }
+      else if (res.outcome === 'already-paid') skipped += 1
+      else skipped += 1
+      results.push({ row, reg, ...res })
+    } catch (err) {
+      results.push({ row, reg, outcome: err?.message || 'error', amount: 0 })
+      skipped += 1
+    }
+  }
+
+  return { paid, skipped, unmatched, total, rows: results }
 }

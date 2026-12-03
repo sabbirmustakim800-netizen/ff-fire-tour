@@ -2,7 +2,7 @@
   "appId": "com.fffiretour.app",
   "appName": "FF Fire Tour",
   "webDir": "dist",
-  "backgroundColor": "#0b0c12",
+  "backgroundColor": "#f4f7ee",
   "android": { "allowMixedContent": false },
   "ios": { "contentInset": "always" }
 }

@@ -1,12 +1,12 @@
 import sharp from 'sharp'
 import { mkdir, writeFile } from 'node:fs/promises'
 
-const LOGO = 'public/logo.png'
-const BG = { r: 5, g: 6, b: 11, alpha: 1 }
+const LOGO = 'public/logo.svg'
+const BG = { r: 10, g: 107, b: 60, alpha: 1 }
 
 async function png(size, out, { pad = 0 } = {}) {
   const inner = Math.max(8, Math.round(size * (1 - pad * 2)))
-  const art = await sharp(LOGO).resize(inner, inner, { fit: 'cover' }).png().toBuffer()
+  const art = await sharp(LOGO, { density: 400 }).resize(inner, inner, { fit: 'cover' }).png().toBuffer()
   await sharp({ create: { width: size, height: size, channels: 4, background: BG } })
     .composite([{ input: art, gravity: 'center' }])
     .png({ compressionLevel: 9 })
@@ -31,7 +31,7 @@ for (const [d, m] of Object.entries(dens)) {
 
 try {
   await writeFile('android/app/src/main/res/values/ic_launcher_background.xml',
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#05060B</color>\n</resources>\n`)
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0A6B3C</color>\n</resources>\n`)
 } catch { /* ignore */ }
 
 await writeFile('public/manifest.webmanifest', JSON.stringify({
@@ -40,8 +40,8 @@ await writeFile('public/manifest.webmanifest', JSON.stringify({
   description: 'Free Fire tournament app — arenas, custom rooms, per-kill prizes, challenges and wallet',
   start_url: '/',
   display: 'standalone',
-  background_color: '#05060b',
-  theme_color: '#05060b',
+  background_color: '#f4f7ee',
+  theme_color: '#0f8a4d',
   icons: [
     { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -49,4 +49,4 @@ await writeFile('public/manifest.webmanifest', JSON.stringify({
   ],
 }, null, 2) + '\n')
 
-console.log('icons generated from logo.png')
+console.log('icons generated from logo.svg')
