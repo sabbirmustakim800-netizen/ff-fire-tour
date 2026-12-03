@@ -141,6 +141,9 @@ function ChallengeChat({ ch, uid, me }) {
 export default function UserApp({ session }) {
   const [tab, setTab] = useState('home')
   const uid = session?.uid || ''
+  const isGuest = Boolean(session?.guest)
+  const [dbError, setDbError] = useState('')
+  const openAuth = () => { clearSession(); window.location.reload() }
   const [profile, setProfile] = useState(emptyProfile)
   const [balance, setBalance] = useState(0)
   const [tournaments, setTournaments] = useState([])
@@ -211,8 +214,14 @@ export default function UserApp({ session }) {
     const q = query(collection(db, 'tournaments'), orderBy('createdAt', 'desc'))
     return onSnapshot(q, (snap) => {
       setTournaments(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      setDbError('')
       setLoading(false)
-    }, () => setLoading(false))
+    }, (err) => {
+      const code = String(err?.code || '')
+      if (code.includes('permission-denied')) setDbError('permission-denied')
+      else setDbError('unavailable')
+      setLoading(false)
+    })
   }, [])
 
   /* ---------- every registration (live slot count + ladder) ---------- */
@@ -324,6 +333,7 @@ export default function UserApp({ session }) {
   /* ---------- actions ---------- */
   async function saveProfile(e) {
     e.preventDefault()
+    if (isGuest) { setTab('profile'); setMsg('প্রোফাইল সেভ করতে আগে লগইন বা সাইন আপ করুন।'); return }
     if (!uid) return
     setProfileMsg('')
     try {
@@ -345,6 +355,7 @@ export default function UserApp({ session }) {
   }
 
   async function confirmJoin() {
+    if (isGuest) { setSelected(null); setTab('profile'); setMsg('জয়েন করতে আগে লগইন বা সাইন আপ করুন।'); return }
     if (!uid || !selected) return
     const fee = Number(selected.entryFee || 0)
     const joined = joinedByTournament[selected.id] || 0
@@ -401,6 +412,7 @@ export default function UserApp({ session }) {
 
   async function submitDeposit(e) {
     e.preventDefault()
+    if (isGuest) { setTab('profile'); setMsg('ডিপোজিট করতে আগে লগইন বা সাইন আপ করুন।'); return }
     const amount = Number(depositForm.amount || 0)
     if (!uid) return
     if (!amount || amount < 1) { setMsg('সঠিক পরিমাণ লিখুন।'); return }
@@ -434,6 +446,7 @@ export default function UserApp({ session }) {
 
   async function submitWithdraw(e) {
     e.preventDefault()
+    if (isGuest) { setTab('profile'); setMsg('উইথড্র করতে আগে লগইন বা সাইন আপ করুন।'); return }
     const amount = Number(withdrawForm.amount || 0)
     if (!uid) return
     if (!amount || amount < 1) { setMsg('সঠিক পরিমাণ লিখুন।'); return }
@@ -480,6 +493,7 @@ export default function UserApp({ session }) {
 
   async function makeChallenge(e) {
     e.preventDefault()
+    if (isGuest) { setTab('profile'); setMsg('চ্যালেঞ্জ তৈরি করতে আগে লগইন বা সাইন আপ করুন।'); return }
     setBusy(true); setMsg('')
     try {
       const id = await createChallenge({
@@ -495,6 +509,7 @@ export default function UserApp({ session }) {
   }
 
   async function joinChallenge(ch) {
+    if (isGuest) { setTab('profile'); setMsg('চ্যালেঞ্জ নিতে আগে লগইন বা সাইন আপ করুন।'); return }
     setBusy(true); setMsg('')
     try {
       await acceptChallenge(ch, { uid, name: profile.ffName || profile.displayName })
@@ -548,12 +563,28 @@ export default function UserApp({ session }) {
             aria-label="sound"
           >{sound ? '🔊' : '🔇'}</button>
           <button className="wallet-chip" onClick={() => setTab('wallet')}>
-            {formatMoney(balance)}
+            {isGuest ? 'Guest' : formatMoney(balance)}
           </button>
         </div>
       </header>
 
       <main className="content">
+        {isGuest && (
+          <div className="guest-bar">
+            <span>👤 গেস্ট মোড — টুর্নামেন্ট দেখতে পারবেন। জয়েন, ওয়ালেট ও প্রোফাইলের জন্য অ্যাকাউন্ট লাগবে।</span>
+            <button type="button" onClick={openAuth}>লগইন</button>
+          </div>
+        )}
+
+        {dbError && (
+          <div className="db-lock">
+            <b>ডেটাবেসে কানেক্ট করা যাচ্ছে না</b>
+            {dbError === 'permission-denied'
+              ? <>Firestore rules এখন সব রিড ব্লক করছে, তাই টুর্নামেন্ট ও ব্যালেন্স দেখাচ্ছে না। Firebase Console → Firestore Database → Rules-এ <code>allow read, write: if true;</code> দিয়ে Publish করুন।</>
+              : 'ইন্টারনেট সংযোগ চেক করে অ্যাপ আবার খুলুন।'}
+          </div>
+        )}
+
         {msg && tab !== 'profile' && (
           <div className={/সফল|জমা হয়েছে|কেটে|নেওয়া হয়েছে|সেভ হয়েছে|তৈরি হয়েছে|অ্যাকসেপ্ট|ফেরত/.test(msg) ? 'success card' : 'error card'} style={{ marginBottom: 12 }}>{msg}</div>
         )}
@@ -771,12 +802,21 @@ export default function UserApp({ session }) {
           <>
             <div className="hero">
               <div className="muted">ওয়ালেট ব্যালেন্স</div>
-              <h2 style={{ margin: '2px 0 0' }}>{formatMoney(balance)}</h2>
+              <h2 style={{ margin: '2px 0 0' }}>{isGuest ? 'গেস্ট মোড' : formatMoney(balance)}</h2>
               <div className="small" style={{ marginTop: 6 }}>
                 ডিপোজিট অ্যাডমিন অ্যাপ্রুভ করলে ব্যালেন্স যোগ হয়; টুর্নামেন্টে জয়েন করলে এন্ট্রি ফি এখান থেকে কাটা যায়।
               </div>
             </div>
 
+            {isGuest && (
+              <div className="card">
+                <div style={{ fontWeight: 800 }}>ওয়ালেটের জন্য অ্যাকাউন্ট দরকার</div>
+                <div className="small" style={{ marginTop: 6 }}>গেস্ট মোডে ব্যালেন্স, ডিপোজিট ও উইথড্র দেখা যায় না। লগইন বা সাইন আপ করলে নিজের ওয়ালেট তৈরি হবে।</div>
+                <button className="btn" type="button" onClick={openAuth}>লগইন / সাইন আপ করুন</button>
+              </div>
+            )}
+
+            <div style={{ display: isGuest ? 'none' : 'block' }}>
             <div className="card">
               <div style={{ fontWeight: 700, marginBottom: 8 }}>টাকা ডিপোজিট করুন (bKash / Nagad / Rocket)</div>
               <div className="meta" style={{ marginTop: 0 }}>
@@ -848,13 +888,14 @@ export default function UserApp({ session }) {
                 {w.adminNote && <div className="small">নোট: {w.adminNote}</div>}
               </div>
             ))}
+            </div>
           </>
         )}
 
         {tab === 'my' && (
           <>
             <h3 className="section-title">আমার ম্যাচ</h3>
-            {regs.length === 0 && <div className="card empty">আপনি এখনো কোনো টুর্নামেন্টে জয়েন করেননি।</div>}
+            {regs.length === 0 && <div className="card empty">{isGuest ? 'গেস্ট মোডে কোনো ম্যাচ নেই। জয়েন করতে অ্যাকাউন্ট খুলুন।' : 'আপনি এখনো কোনো টুর্নামেন্টে জয়েন করেননি।'}</div>}
             {regs.map(r => {
               const t = tById[r.tournamentId] || {}
               const st = normStatus(t.status)
@@ -930,7 +971,12 @@ export default function UserApp({ session }) {
                 </div>
                 <span className="xp">LV {myLadder.level}</span>
               </div>
-              <form onSubmit={saveProfile}>
+              {isGuest && (
+                <div className="notice-refund" style={{ marginBottom: 10 }}>
+                  গেস্ট মোডে প্রোফাইল সেভ হয় না। Free Fire নাম, UID ও ওয়ালেট পেতে লগইন বা সাইন আপ করুন।
+                </div>
+              )}
+              <form onSubmit={saveProfile} style={{ display: isGuest ? 'none' : 'block' }}>
                 <div className="field"><label>আপনার নাম</label><input className="input" value={profile.displayName} onChange={e => setProfile(p => ({ ...p, displayName: e.target.value }))} placeholder="আপনার নাম" /></div>
                 <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
                 <div className="field"><label>Free Fire ইন-গেম নাম</label><input className="input" value={profile.ffName} onChange={e => setProfile(p => ({ ...p, ffName: e.target.value }))} placeholder="FF নাম" /></div>
@@ -941,14 +987,14 @@ export default function UserApp({ session }) {
               <div className="small" style={{ marginTop: 12 }}>ব্যালেন্স: {formatMoney(balance)} • ম্যাচ: {myLadder.matches} • কিল: {myLadder.kills}</div>
               <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href={settings.downloadAndroid || APK_URL} target="_blank" rel="noreferrer">Android APK ডাউনলোড</a>
               <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settings.downloadIos || RELEASES_URL} target="_blank" rel="noreferrer">iOS / PC ভার্সন</a>
-              <button className="btn secondary" type="button" onClick={() => { clearSession(); window.location.reload() }}>লগআউট</button>
+              <button className="btn secondary" type="button" onClick={openAuth}>{isGuest ? 'লগইন / সাইন আপ করুন' : 'লগআউট'}</button>
             </div>
           </>
         )}
       </main>
 
       {selected && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 30, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => !busy && setSelected(null)}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(12,58,34,0.35)', zIndex: 30, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => !busy && setSelected(null)}>
           <div className="card" style={{ width: '100%', maxWidth: 480, margin: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: '88vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
             <div className="row">
               <div style={{ fontWeight: 700, fontSize: 17 }}>{selected.title}</div>
