@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RULES, acceptRules, rulesAccepted, safeHackScan } from '../utils/shield'
 
 export default function AppGate({ children }) {
@@ -6,13 +6,11 @@ export default function AppGate({ children }) {
   const [result, setResult] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [tick, setTick] = useState(0)
-  const started = useRef(false)
 
   /* Run the scan once per launch. It can never block: safeHackScan has an
      internal timeout and the button unlocks after 3s no matter what. */
   useEffect(() => {
-    if (stage !== 'scan' || started.current) return
-    started.current = true
+    if (stage !== 'scan') return
     let alive = true
     setScanning(true)
     const failsafe = setTimeout(() => {
@@ -35,7 +33,6 @@ export default function AppGate({ children }) {
   }, [stage])
 
   function rescan() {
-    started.current = true
     setScanning(true)
     setResult(null)
     safeHackScan(2400).then(setResult).catch(() => setResult({ checks: [], blocked: false })).finally(() => setScanning(false))
@@ -47,7 +44,7 @@ export default function AppGate({ children }) {
   const canContinue = !scanning && (result ? !result.blocked : slow)
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(4,6,11,0.95)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(244,247,238,0.94)', backdropFilter: 'blur(3px)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="card" style={{ width: '100%', maxWidth: 460, maxHeight: '90vh', overflow: 'auto', margin: 0 }}>
         {stage === 'rules' && (
           <>
@@ -93,17 +90,22 @@ export default function AppGate({ children }) {
               </div>
             )}
 
-            {result?.blocked ? (
-              <>
-                <div className="notice-cancel" style={{ marginTop: 10 }}>
-                  সন্দেহভাজন হ্যাক/মড শনাক্ত হয়েছে। চালিয়ে যেতে হলে সেগুলো সরিয়ে অ্যাপ নতুন করে খুলুন। চিট ব্যবহারে অ্যাকাউন্ট ব্যান ও ব্যালেন্স বাজেয়াপ্ত হবে।
-                </div>
-                <button className="btn" onClick={rescan} disabled={scanning}>আবার স্ক্যান করুন</button>
-              </>
-            ) : (
-              <button className="btn" disabled={!canContinue} onClick={() => setStage('ready')}>
-                {canContinue ? 'কন্টিনিউ করুন' : 'স্ক্যান হচ্ছে...'}
-              </button>
+            {result?.blocked && (
+              <div className="notice-cancel" style={{ marginTop: 10 }}>
+                সন্দেহভাজন হ্যাক/মড শনাক্ত হয়েছে। চিট ব্যবহারে অ্যাকাউন্ট ব্যান ও ব্যালেন্স বাজেয়াপ্ত হবে।
+              </div>
+            )}
+
+            <button
+              className="btn"
+              disabled={scanning || (!canContinue && !result?.blocked)}
+              onClick={() => setStage('ready')}
+            >
+              {result?.blocked ? 'ঝুঁকি মেনে কন্টিনিউ করুন' : canContinue ? 'কন্টিনিউ করুন' : 'স্ক্যান হচ্ছে...'}
+            </button>
+
+            {result?.blocked && (
+              <button className="btn secondary" onClick={rescan} disabled={scanning}>আবার স্ক্যান করুন</button>
             )}
           </>
         )}
