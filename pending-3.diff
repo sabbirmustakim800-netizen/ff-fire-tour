@@ -1,0 +1,350 @@
+diff --git a/.github/workflows/android-apk.yml b/.github/workflows/android-apk.yml
+index 539c8de..60dae1e 100644
+--- a/.github/workflows/android-apk.yml
++++ b/.github/workflows/android-apk.yml
+@@ -78,12 +78,29 @@ jobs:
+           ./gradlew clean assembleRelease --no-daemon
+           cp app/build/outputs/apk/release/app-release-unsigned.apk ../admin-unsigned.apk
+ 
++      - name: Restore signing key
++        env:
++          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
++          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
++        run: |
++          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
++            echo "::error::ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD secrets are missing. Add them in Settings → Secrets and variables → Actions."
++            exit 1
++          fi
++          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
++          chmod 600 "$RUNNER_TEMP/release.p12"
++          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
++
+       - name: Sign APKs
++        env:
++          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
++          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+         run: |
+           BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+-          SIGN="$BT/apksigner sign --ks keys/ff-fire-tour.keystore --ks-pass pass:fffiretour2026 --key-pass pass:fffiretour2026"
+-          $SIGN --out ff-fire-tour.apk user-unsigned.apk
+-          $SIGN --out ff-fire-tour-admin.apk admin-unsigned.apk
++          ALIAS="${KEY_ALIAS:-fffiretour}"
++          SIGN="$BT/apksigner sign --ks \"$KEYSTORE_PATH\" --ks-type PKCS12 --ks-key-alias \"$ALIAS\" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD"
++          eval $SIGN --out ff-fire-tour.apk user-unsigned.apk
++          eval $SIGN --out ff-fire-tour-admin.apk admin-unsigned.apk
+           "$BT/apksigner" verify --print-certs ff-fire-tour.apk | head -3
+           "$BT/apksigner" verify --print-certs ff-fire-tour-admin.apk | head -3
+           ls -la ff-fire-tour*.apk
+diff --git a/.gitignore b/.gitignore
+index a71f170..a117e5b 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -25,3 +25,6 @@ dist-ssr
+ 
+ # Android / Capacitor build output (regenerate with: npx cap add android && node scripts/gen-icons.mjs)
+ android/
++
++# Android signing key — CI reads it from the ANDROID_KEYSTORE_B64 secret
++keys/
+diff --git a/src/pages/AuthScreen.jsx b/src/pages/AuthScreen.jsx
+index 60d1cbc..c74db01 100644
+--- a/src/pages/AuthScreen.jsx
++++ b/src/pages/AuthScreen.jsx
+@@ -1,15 +1,12 @@
+ import { useEffect, useState } from 'react'
+-import {
+-  completeGoogleRedirect, legacySignIn, signInEmail, signInGoogle, signUpEmail,
+-} from '../utils/auth'
++import { completeGoogleRedirect, signInEmail, signInGoogle, signUpEmail } from '../utils/auth'
+ 
+ const empty = {
+-  name: '', email: '', password: '', phone: '', ffName: '', ffUid: '', username: '',
++  name: '', email: '', password: '', phone: '', ffName: '', ffUid: '',
+ }
+ 
+ export default function AuthScreen({ onAuth }) {
+   const [mode, setMode] = useState('login')
+-  const [legacy, setLegacy] = useState(false)
+   const [busy, setBusy] = useState(false)
+   const [err, setErr] = useState('')
+   const [form, setForm] = useState(empty)
+@@ -26,11 +23,9 @@ export default function AuthScreen({ onAuth }) {
+     setBusy(true)
+     setErr('')
+     try {
+-      const session = legacy
+-        ? await legacySignIn(form)
+-        : mode === 'login'
+-          ? await signInEmail(form)
+-          : await signUpEmail(form)
++      const session = mode === 'login'
++        ? await signInEmail(form)
++        : await signUpEmail(form)
+       if (session) onAuth(session)
+     } catch (e2) {
+       setErr(e2?.message || 'সমস্যা হয়েছে, আবার চেষ্টা করুন।')
+@@ -89,75 +84,52 @@ export default function AuthScreen({ onAuth }) {
+           <span className="pill">Google / Email — Firebase Auth</span>
+         </div>
+ 
+-        {!legacy && (
+-          <>
+-            <button className="btn blue" type="button" onClick={google} disabled={busy}>
+-              <span style={{ fontSize: 15 }}>G</span>&nbsp; Continue with Google
+-            </button>
+-            <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা ইমেইল দিয়ে</div>
+-          </>
+-        )}
++        <button className="btn blue" type="button" onClick={google} disabled={busy}>
++          <span style={{ fontSize: 15 }}>G</span>&nbsp; Continue with Google
++        </button>
++        <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা ইমেইল দিয়ে</div>
+ 
+         <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+           <button
+-            className={`btn ${mode === 'login' && !legacy ? '' : 'secondary'}`}
++            className={`btn ${mode === 'login' ? '' : 'secondary'}`}
+             style={{ marginTop: 0 }}
+-            onClick={() => { setMode('login'); setLegacy(false); setErr('') }}
++            onClick={() => { setMode('login'); setErr('') }}
+           >লগইন</button>
+           <button
+-            className={`btn ${mode === 'signup' && !legacy ? '' : 'secondary'}`}
++            className={`btn ${mode === 'signup' ? '' : 'secondary'}`}
+             style={{ marginTop: 0 }}
+-            onClick={() => { setMode('signup'); setLegacy(false); setErr('') }}
++            onClick={() => { setMode('signup'); setErr('') }}
+           >সাইন আপ</button>
+         </div>
+ 
+         <div className="card">
+           <form onSubmit={submit}>
+-            {legacy ? (
+-              <>
+-                <div className="small" style={{ marginBottom: 8 }}>
+-                  পুরনো ইউজারনেম দিয়ে লগইন — যাদের অ্যাকাউন্ট আগে থেকেই আছে।
+-                </div>
+-                <div className="field"><label>ইউজারনেম</label><input className="input" required value={form.username} onChange={set('username')} placeholder="যেমন sabbir_ff" autoCapitalize="none" /></div>
+-                <div className="field"><label>পাসওয়ার্ড</label><input className="input" type="password" required value={form.password} onChange={set('password')} placeholder="পাসওয়ার্ড" /></div>
+-              </>
+-            ) : (
++            {mode === 'signup' && (
++              <div className="field"><label>আপনার নাম</label><input className="input" required value={form.name} onChange={set('name')} placeholder="পুরো নাম" /></div>
++            )}
++            <div className="field">
++              <label>ইমেইল</label>
++              <input className="input" type="email" required value={form.email} onChange={set('email')} placeholder="you@email.com" autoCapitalize="none" autoComplete="email" />
++            </div>
++            <div className="field">
++              <label>পাসওয়ার্ড</label>
++              <input className="input" type="password" required value={form.password} onChange={set('password')} placeholder="কমপক্ষে ৬ অক্ষর" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
++            </div>
++            {mode === 'signup' && (
+               <>
+-                {mode === 'signup' && (
+-                  <div className="field"><label>আপনার নাম</label><input className="input" required value={form.name} onChange={set('name')} placeholder="পুরো নাম" /></div>
+-                )}
+-                <div className="field">
+-                  <label>ইমেইল</label>
+-                  <input className="input" type="email" required value={form.email} onChange={set('email')} placeholder="you@email.com" autoCapitalize="none" autoComplete="email" />
+-                </div>
+-                <div className="field">
+-                  <label>পাসওয়ার্ড</label>
+-                  <input className="input" type="password" required value={form.password} onChange={set('password')} placeholder="কমপক্ষে ৬ অক্ষর" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+-                </div>
+-                {mode === 'signup' && (
+-                  <>
+-                    <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={form.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
+-                    <div className="field"><label>Free Fire ইন-গেম নাম</label><input className="input" required value={form.ffName} onChange={set('ffName')} placeholder="FF নাম" /></div>
+-                    <div className="field"><label>Free Fire UID</label><input className="input" required value={form.ffUid} onChange={set('ffUid')} placeholder="FF UID" /></div>
+-                  </>
+-                )}
++                <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={form.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
++                <div className="field"><label>Free Fire ইন-গেম নাম</label><input className="input" required value={form.ffName} onChange={set('ffName')} placeholder="FF নাম" /></div>
++                <div className="field"><label>Free Fire UID</label><input className="input" required value={form.ffUid} onChange={set('ffUid')} placeholder="FF UID" /></div>
+               </>
+             )}
+ 
+             <button className="btn" type="submit" disabled={busy}>
+-              {busy ? 'অপেক্ষা করুন...' : legacy ? 'লগইন করুন' : mode === 'login' ? 'ইমেইল দিয়ে লগইন' : 'অ্যাকাউন্ট তৈরি করুন'}
++              {busy ? 'অপেক্ষা করুন...' : mode === 'login' ? 'ইমেইল দিয়ে লগইন' : 'অ্যাকাউন্ট তৈরি করুন'}
+             </button>
+           </form>
+           {err && <div className="error">{err}</div>}
+           <div className="small" style={{ marginTop: 10 }}>
+-            {legacy
+-              ? <button type="button" className="link" style={{ background: 'none', border: 0, padding: 0 }} onClick={() => { setLegacy(false); setErr('') }}>ইমেইল / Google দিয়ে ফিরে যান</button>
+-              : (
+-                <>
+-                  {mode === 'login' ? 'অ্যাকাউন্ট নেই? উপরের “সাইন আপ” চাপুন। ' : 'আগেই অ্যাকাউন্ট থাকলে “লগইন” চাপুন। '}
+-                  <button type="button" className="link" style={{ background: 'none', border: 0, padding: 0 }} onClick={() => { setLegacy(true); setErr('') }}>পুরনো ইউজারনেম লগইন</button>
+-                </>
+-              )}
++            {mode === 'login' ? 'অ্যাকাউন্ট নেই? উপরের “সাইন আপ” চাপুন।' : 'আগেই অ্যাকাউন্ট থাকলে “লগইন” চাপুন।'}
+           </div>
+         </div>
+ 
+diff --git a/src/utils/adminAccess.js b/src/utils/adminAccess.js
+index 750c95d..a987af2 100644
+--- a/src/utils/adminAccess.js
++++ b/src/utils/adminAccess.js
+@@ -1,8 +1,16 @@
+-import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore'
++import { doc, getDoc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore'
+ import { db } from '../firebase'
+ 
+-/** Single document that stores the one email allowed to open the admin panel. */
++/**
++ * Single document that stores the admin emails (owner + one more admin).
++ * Shape: { uid, email, adminEmails: [ownerEmail, secondEmail?] }
++ */
+ export const OWNER_DOC_PATH = ['config', 'adminOwner']
++export const MAX_ADMINS = 2
++
++export function normalizeEmail(email) {
++  return String(email || '').trim().toLowerCase()
++}
+ 
+ export function maskEmail(email) {
+   const v = String(email || '')
+@@ -14,18 +22,26 @@ export function maskEmail(email) {
+   return `${shown}${'•'.repeat(Math.max(1, Math.min(6, name.length - shown.length)))}${domain}`
+ }
+ 
++export function adminEmailsOf(owner) {
++  if (!owner) return []
++  const list = Array.isArray(owner.adminEmails) ? owner.adminEmails : []
++  const emails = list.map(normalizeEmail).filter(Boolean)
++  if (emails.length === 0 && owner.email) emails.push(normalizeEmail(owner.email))
++  return [...new Set(emails)].slice(0, MAX_ADMINS)
++}
++
+ export async function readAdminOwner() {
+   const snap = await getDoc(doc(db, ...OWNER_DOC_PATH))
+   return snap.exists() ? snap.data() : null
+ }
+ 
+ /**
+- * First signed-in email becomes the owner. Every later sign-in must match that
+- * email, otherwise the panel stays closed.
++ * First signed-in email becomes the owner. Later sign-ins must be one of the
++ * two admin emails listed in adminEmails, otherwise the panel stays closed.
+  * Returns { ok, firstClaim, owner } or { ok:false, owner }.
+  */
+ export async function claimOrVerifyAdmin(user) {
+-  const email = String(user?.email || '').toLowerCase().trim()
++  const email = normalizeEmail(user?.email)
+   if (!user?.uid || !email) throw new Error('NO_EMAIL')
+ 
+   const ref = doc(db, ...OWNER_DOC_PATH)
+@@ -37,28 +53,39 @@ export async function claimOrVerifyAdmin(user) {
+       tx.set(ref, {
+         uid: user.uid,
+         email,
++        adminEmails: [email],
+         claimedAt: serverTimestamp(),
+         createdAt: serverTimestamp(),
+       })
+-      result = { ok: true, firstClaim: true, owner: { uid: user.uid, email } }
++      result = { ok: true, firstClaim: true, owner: { uid: user.uid, email, adminEmails: [email] } }
+       return
+     }
+     const owner = snap.data() || {}
+-    const ownerEmail = String(owner.email || '').toLowerCase().trim()
+-    result = ownerEmail === email
+-      ? { ok: true, firstClaim: false, owner }
+-      : { ok: false, owner }
++    const allowed = adminEmailsOf(owner)
++    result = allowed.includes(email)
++      ? { ok: true, firstClaim: false, owner: { ...owner, adminEmails: allowed } }
++      : { ok: false, owner: { ...owner, adminEmails: allowed } }
+   })
+ 
+   return result
+ }
+ 
++/** Owner / first admin saves the second admin email (or clears it). */
++export async function saveAdminEmails(emails, owner) {
++  const ownerEmail = normalizeEmail(owner?.email)
++  if (!ownerEmail) throw new Error('OWNER_EMAIL_MISSING')
++  const list = [ownerEmail, ...emails.map(normalizeEmail).filter(e => e && e !== ownerEmail)]
++  if (list.length > MAX_ADMINS) throw new Error('TOO_MANY_ADMINS')
++  await updateDoc(doc(db, ...OWNER_DOC_PATH), { adminEmails: list, adminsUpdatedAt: serverTimestamp() })
++  return list
++}
++
+ /**
+- * True when the failure is a Firestore rule / network problem rather than a
+- * real "you are not the owner" answer. The panel keeps the access-code door
+- * open in that case, with a visible warning.
++ * True only when the failure is a real network problem (offline), never for a
++ * rules denial — a rules denial means "you are not an admin" and must keep the
++ * panel closed.
+  */
+-export function isDatabaseBlocked(err) {
++export function isOfflineError(err) {
+   const code = err?.code || ''
+-  return code === 'permission-denied' || code === 'unavailable' || code === 'failed-precondition' || !code
++  return code === 'unavailable' || code === 'network-request-failed'
+ }
+diff --git a/src/utils/auth.js b/src/utils/auth.js
+index c2e1036..efa573f 100644
+--- a/src/utils/auth.js
++++ b/src/utils/auth.js
+@@ -6,7 +6,6 @@ import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
+ import { auth, db } from '../firebase'
+ 
+ const SESSION_KEY = 'fffiretour_session'
+-const LEGACY_ACCOUNTS = 'accounts'
+ 
+ /* ---------------- session helpers ---------------- */
+ 
+@@ -187,48 +186,3 @@ export async function completeGoogleRedirect() {
+     return null
+   }
+ }
+-
+-/* ---------------- legacy username login (old accounts) ---------------- */
+-
+-function randomSalt() {
+-  const bytes = new Uint8Array(16)
+-  crypto.getRandomValues(bytes)
+-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
+-}
+-
+-async function hashPassword(password, salt) {
+-  const data = new TextEncoder().encode(`${salt}::${password}`)
+-  const buf = await crypto.subtle.digest('SHA-256', data)
+-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
+-}
+-
+-export async function legacySignUp({ name, username, phone, password, ffName, ffUid }) {
+-  const uname = normalizeUsername(username)
+-  if (!uname || uname.length < 3) throw new Error('ইউজারনেম অন্তত ৩ অক্ষরের হতে হবে।')
+-  if (!password || password.length < 6) throw new Error('পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।')
+-  const ref = doc(db, LEGACY_ACCOUNTS, uname)
+-  const snap = await getDoc(ref)
+-  if (snap.exists()) throw new Error('এই ইউজারনেম আগেই নেওয়া হয়েছে।')
+-  const salt = randomSalt()
+-  const uid = 'u_' + uname
+-  await setDoc(ref, {
+-    name: name.trim(), username: uname, phone: (phone || '').trim(),
+-    salt, passwordHash: await hashPassword(password, salt), uid, createdAt: serverTimestamp(),
+-  })
+-  await setDoc(doc(db, 'users', uid), {
+-    displayName: name.trim(), phone: (phone || '').trim(), ffName: ffName.trim(),
+-    ffUid: ffUid.trim(), balance: 0, createdAt: serverTimestamp(),
+-  }, { merge: true })
+-  return finish({ uid, username: uname, name: name.trim() })
+-}
+-
+-export async function legacySignIn({ username, password }) {
+-  const uname = normalizeUsername(username)
+-  if (!uname) throw new Error('ইউজারনেম দিন।')
+-  const snap = await getDoc(doc(db, LEGACY_ACCOUNTS, uname))
+-  if (!snap.exists()) throw new Error('এই ইউজারনেম দিয়ে কোনো অ্যাকাউন্ট নেই।')
+-  const data = snap.data()
+-  const hash = await hashPassword(password || '', data.salt || '')
+-  if (hash !== data.passwordHash) throw new Error('পাসওয়ার্ড ভুল।')
+-  return finish({ uid: data.uid || 'u_' + uname, username: uname, name: data.name || uname })
+-}
