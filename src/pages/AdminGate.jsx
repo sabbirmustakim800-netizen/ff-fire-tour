@@ -3,7 +3,7 @@ import {
   GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut,
 } from 'firebase/auth'
 import { auth } from '../firebase'
-import { claimOrVerifyAdmin, isDatabaseBlocked, maskEmail } from '../utils/adminAccess'
+import { claimOrVerifyAdmin, isOfflineError, maskEmail } from '../utils/adminAccess'
 
 /* Shared with AdminPanel — the panel reads this key as its "unlocked" flag. */
 const ACCESS_KEY = 'fffiretour_admin_access'
@@ -28,18 +28,21 @@ export default function AdminGate({ children }) {
       if (res.ok) {
         sessionStorage.setItem(ACCESS_KEY, 'ok')
         setWarn(res.firstClaim
-          ? `এই ইমেইল (${fbUser.email}) অ্যাডমিন মালিক হিসেবে সেভ হয়েছে। এখন শুধু এই ইমেইল দিয়েই প্যানেলে ঢোকা যাবে।`
+          ? `এই ইমেইল (${fbUser.email}) অ্যাডমিন মালিক হিসেবে সেভ হয়েছে। এখন সেটিংস থেকে দ্বিতীয় অ্যাডমিন ইমেইল যোগ করতে পারবেন।`
           : '')
         setGranted(true)
       } else {
-        setErr(`এই ইমেইলের অ্যাক্সেস নেই। প্যানেলের মালিক: ${maskEmail(res.owner?.email)}`)
+        setErr(`এই ইমেইলের অ্যাক্সেস নেই। প্যানেলের অ্যাডমিন: ${maskEmail(res.owner?.email)}`)
         sessionStorage.removeItem(ACCESS_KEY)
       }
     } catch (e2) {
-      if (isDatabaseBlocked(e2)) {
-        sessionStorage.setItem(ACCESS_KEY, 'ok')
-        setWarn('Firestore rules এখন কানেক্ট হতে দিচ্ছে না, তাই ইমেইল-লক যাচাই করা যায়নি। অ্যাক্সেস কোড দিয়েই প্যানেল খোলা হয়েছে।')
-        setGranted(true)
+      sessionStorage.removeItem(ACCESS_KEY)
+      if (isOfflineError(e2)) {
+        setErr('ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না—অ্যাডমিন যাচাই করা যায়নি। সংযোগ ঠিক করে আবার চেষ্টা করুন।')
+      } else if (e2?.code === 'permission-denied') {
+        setErr('Firestore rules এখনো প্রকাশ করা হয়নি, তাই অ্যাডমিন যাচাই হচ্ছে না। Firebase Console → Firestore → Rules-এ প্রজেক্টের firestore.rules পাবলিশ করুন, তারপর আবার চেষ্টা করুন।')
+      } else if (e2?.message === 'NO_EMAIL') {
+        setErr('এই অ্যাকাউন্টে কোনো ইমেইল নেই। Google বা ইমেইল দিয়ে ঢুকুন।')
       } else {
         setErr('যাচাই করা যায়নি: ' + (e2?.message || 'unknown'))
       }
@@ -136,10 +139,10 @@ export default function AdminGate({ children }) {
           </div>
         ) : (
           <div className="card">
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>ধাপ ২ — মালিক ইমেইল</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>ধাপ ২ — অ্যাডমিন ইমেইল</div>
             <div className="muted" style={{ marginBottom: 12 }}>
-              এই প্যানেলে প্রথম যে ইমেইল দিয়ে ঢুকবেন সেটাই মালিক হিসেবে সেভ হবে।
-              এরপর শুধু সেই ইমেইলই ঢুকতে পারবে, অন্য কেউ নয়।
+              প্রথম যে ইমেইল দিয়ে ঢুকবেন সেটাই মালিক হিসেবে সেভ হবে। এরপর মালিক ও
+              সেটিংসে যোগ করা দ্বিতীয় অ্যাডমিন—শুধু এই দুটি ইমেইলই ঢুকতে পারবে।
             </div>
 
             {user ? (
@@ -155,7 +158,7 @@ export default function AdminGate({ children }) {
                   <span style={{ fontSize: 15 }}>G</span>&nbsp; Continue with Google
                 </button>
 
-                <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা মালিক ইমেইলের পাসওয়ার্ড দিয়ে</div>
+                <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা অ্যাডমিন ইমেইলের পাসওয়ার্ড দিয়ে</div>
                 <form onSubmit={emailLogin}>
                   <div className="field">
                     <label>ইমেইল</label>

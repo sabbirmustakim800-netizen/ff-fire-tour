@@ -422,23 +422,37 @@ export default function UserApp({ session }) {
     }
     setBusy(true)
     setMsg('')
+    const trxId = depositForm.trxId.trim()
+    /* one document per TrxID: the same payment slip can never be submitted twice */
+    const trxKey = trxId.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (trxKey.length < 4) { setBusy(false); setMsg('TrxID সঠিকভাবে লিখুন।'); return }
     try {
-      await addDoc(collection(db, 'deposits'), {
-        userId: uid,
-        userName: profile.displayName || profile.ffName || 'Player',
-        ffUid: profile.ffUid || '',
-        amount,
-        method: depositForm.method,
-        senderNumber: depositForm.senderNumber.trim(),
-        trxId: depositForm.trxId.trim(),
-        status: 'pending',
-        createdAt: serverTimestamp(),
+      const depositRef = doc(collection(db, 'deposits'))
+      const trxRef = doc(db, 'depositTrx', trxKey)
+      await runTransaction(db, async (tx) => {
+        const trxSnap = await tx.get(trxRef)
+        if (trxSnap.exists()) throw new Error('DUPLICATE_TRX')
+        tx.set(trxRef, { uid, trxId, amount, createdAt: serverTimestamp() })
+        tx.set(depositRef, {
+          userId: uid,
+          userName: profile.displayName || profile.ffName || 'Player',
+          ffUid: profile.ffUid || '',
+          amount,
+          method: depositForm.method,
+          senderNumber: depositForm.senderNumber.trim(),
+          trxId,
+          status: 'pending',
+          createdAt: serverTimestamp(),
+        })
       })
       setDepositForm({ amount: '', method: depositForm.method, senderNumber: '', trxId: '' })
       successSound()
       setMsg('ডিপোজিট রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন যাচাই করে ব্যালেন্স যোগ করবেন।')
     } catch (err) {
-      setMsg('ডিপোজিট জমা দেওয়া যায়নি: ' + (err?.message || 'unknown error'))
+      errorSound()
+      setMsg(err?.message === 'DUPLICATE_TRX'
+        ? 'এই TrxID আগেই ব্যবহার হয়েছে—একই ট্রানজেকশন দুইবার জমা দেওয়া যাবে না।'
+        : 'ডিপোজিট জমা দেওয়া যায়নি: ' + (err?.message || 'unknown error'))
     } finally {
       setBusy(false)
     }
