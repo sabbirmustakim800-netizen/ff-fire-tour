@@ -51,7 +51,8 @@ jobs:
           p = 'android/app/build.gradle'
           s = open(p).read()
           code = str(int(os.environ['GITHUB_RUN_NUMBER']) + 20)
-          s = re.sub(r'versionCode \d+', 'versionName "1.4.%s"' % os.environ['GITHUB_RUN_NUMBER'], s, count=1)
+          s = re.sub(r'versionCode \d+', 'versionCode ' + code, s, count=1)
+          s = re.sub(r'versionName "[^"]*"', 'versionName "1.4.%s"' % os.environ['GITHUB_RUN_NUMBER'], s, count=1)
           open(p, 'w').write(s)
           PY
           grep -n "applicationId\|versionCode\|versionName" android/app/build.gradle
