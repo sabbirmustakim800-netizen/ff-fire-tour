@@ -1,8 +1,10 @@
 import sharp from 'sharp'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const LOGO = 'public/logo.svg'
 const BG = { r: 10, g: 107, b: 60, alpha: 1 }
+const PAPER = { r: 244, g: 247, b: 238, alpha: 1 }
+const RES = 'android/app/src/main/res'
 
 async function png(size, out, { pad = 0 } = {}) {
   const inner = Math.max(8, Math.round(size * (1 - pad * 2)))
@@ -20,7 +22,7 @@ await png(32, 'public/icons/favicon-32.png')
 
 const dens = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 }
 for (const [d, m] of Object.entries(dens)) {
-  const dir = `android/app/src/main/res/mipmap-${d}`
+  const dir = `${RES}/mipmap-${d}`
   try {
     await mkdir(dir, { recursive: true })
     await png(Math.round(48 * m), `${dir}/ic_launcher.png`, { pad: 0.06 })
@@ -29,10 +31,47 @@ for (const [d, m] of Object.entries(dens)) {
   } catch { /* android project not present */ }
 }
 
+/* Splash screens: new logo on the light alpona background, every density. */
+const SPLASH = [
+  ['drawable', 800, 480],
+  ['drawable-port-mdpi', 320, 480], ['drawable-port-hdpi', 480, 800],
+  ['drawable-port-xhdpi', 720, 1280], ['drawable-port-xxhdpi', 960, 1600],
+  ['drawable-port-xxxhdpi', 1280, 1920],
+  ['drawable-land-mdpi', 480, 320], ['drawable-land-hdpi', 800, 480],
+  ['drawable-land-xhdpi', 1280, 720], ['drawable-land-xxhdpi', 1600, 960],
+  ['drawable-land-xxxhdpi', 1920, 1280],
+]
+
+for (const [dir, w, h] of SPLASH) {
+  try {
+    await mkdir(`${RES}/${dir}`, { recursive: true })
+    const side = Math.round(Math.min(w, h) * 0.34)
+    const art = await sharp(LOGO, { density: 400 }).resize(side, side, { fit: 'cover' }).png().toBuffer()
+    await sharp({ create: { width: w, height: h, channels: 4, background: PAPER } })
+      .composite([{ input: art, gravity: 'center' }])
+      .png({ compressionLevel: 9 })
+      .toFile(`${RES}/${dir}/splash.png`)
+  } catch { /* android project not present */ }
+}
+
 try {
-  await writeFile('android/app/src/main/res/values/ic_launcher_background.xml',
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0A6B3C</color>\n</resources>\n`)
-} catch { /* ignore */ }
+  await mkdir(`${RES}/values`, { recursive: true })
+  await writeFile(`${RES}/values/ic_launcher_background.xml`,
+          `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0A6B3C</color>\n</resources>\n`)
+
+  /* App name / package strings follow capacitor.config.json, so the admin build
+     ("FF Fire Tour Admin" + com.fffiretour.admin) is labelled correctly too. */
+  const cfg = JSON.parse(await readFile('capacitor.config.json', 'utf8'))
+  const appName = cfg.appName || 'FF Fire Tour'
+  const appId = cfg.appId || 'com.fffiretour.app'
+  await writeFile(`${RES}/values/strings.xml`,
+    `<?xml version='1.0' encoding='utf-8'?>\n<resources>\n` +
+    `    <string name="app_name">${appName}</string>\n` +
+    `    <string name="title_activity_main">${appName}</string>\n` +
+    `    <string name="package_name">${appId}</string>\n` +
+    `    <string name="custom_url_scheme">${appId}</string>\n` +
+    `</resources>\n`)
+} catch { /* android project not present */ }
 
 await writeFile('public/manifest.webmanifest', JSON.stringify({
   name: 'FF Fire Tour',
