@@ -1,0 +1,78 @@
+/* Fonts + tiny UI extras. রঙ/লেআউট অপরিবর্তিত, শুধু ফন্ট পেয়ারিং। */
+:root {
+  --font-bn: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, sans-serif;
+  --font-ff: 'Chakra Petch', 'Rajdhani', 'Hind Siliguri', system-ui, sans-serif;
+}
+
+body,
+.app,
+input,
+select,
+textarea,
+button {
+  font-family: var(--font-bn);
+}
+
+/* নম্বর, স্কোর, টাইমার, লেবেল — গেমিং ফন্ট */
+.brand h1,
+.meta strong,
+.wallet-chip,
+.xp,
+.badge,
+.install-cta,
+.ladder-rank,
+.ladder-stat,
+.slotinfo,
+.countdown,
+.section-title,
+.admin-app .card b {
+  font-family: var(--font-ff);
+  letter-spacing: 0.2px;
+}
+
+/* রুম আইডি/পাসওয়ার্ডের পাশে ১-ক্লিক কপি */
+.room-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.copy-mini {
+  font-family: var(--font-ff);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--green-line);
+  background: var(--green-soft);
+  color: var(--green-deep);
+  cursor: pointer;
+}
+.copy-mini:active { transform: scale(0.96); }
+
+/* ফুটারের কমিউনিটি লিংক */
+.community {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 18px 0 6px;
+}
+.community a {
+  font-family: var(--font-ff);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fffdf7;
+  color: var(--green-deep);
+}
+.community-note {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}

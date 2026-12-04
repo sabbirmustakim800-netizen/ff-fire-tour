@@ -71,17 +71,15 @@ export default function AuthScreen({ onAuth }) {
       <header className="header">
         <div className="brand">
           <img className="logo-img" src="/logo.png" alt="FF Fire Tour" />
-          <div><h1>FF Fire Tour</h1><p>Free Fire টুর্নামেন্ট প্ল্যাটফর্ম</p></div>
+          <div><h1>FF Fire Tour</h1><p>Free Fire tournaments · BD</p></div>
         </div>
       </header>
 
       <main className="content">
         <div className="hero">
-          <h2>{mode === 'login' ? 'লগইন করুন' : 'নতুন অ্যাকাউন্ট খুলুন'}</h2>
-          <div className="muted">
-            ম্যাচে জয়েন, ওয়ালেট ও প্রাইজ পেতে আগে অ্যাকাউন্ট সম্পূর্ণ করতে হবে।
-          </div>
-          <span className="pill">Google / Email — Firebase Auth</span>
+          <h2>{mode === 'login' ? 'লগইন' : 'সাইন আপ'}</h2>
+          <div className="muted">জয়েন, ওয়ালেট আর প্রাইজ সব পাবেন লগইনের পর।</div>
+          <span className="pill">Google / Email লগইন</span>
         </div>
 
         <button className="btn blue" type="button" onClick={google} disabled={busy}>
@@ -105,7 +103,7 @@ export default function AuthScreen({ onAuth }) {
         <div className="card">
           <form onSubmit={submit}>
             {mode === 'signup' && (
-              <div className="field"><label>আপনার নাম</label><input className="input" required value={form.name} onChange={set('name')} placeholder="পুরো নাম" /></div>
+              <div className="field"><label>নাম</label><input className="input" required value={form.name} onChange={set('name')} placeholder="পুরো নাম" /></div>
             )}
             <div className="field">
               <label>ইমেইল</label>
@@ -117,9 +115,9 @@ export default function AuthScreen({ onAuth }) {
             </div>
             {mode === 'signup' && (
               <>
-                <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={form.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
-                <div className="field"><label>Free Fire ইন-গেম নাম</label><input className="input" required value={form.ffName} onChange={set('ffName')} placeholder="FF নাম" /></div>
-                <div className="field"><label>Free Fire UID</label><input className="input" required value={form.ffUid} onChange={set('ffUid')} placeholder="FF UID" /></div>
+                <div className="field"><label>মোবাইল</label><input className="input" value={form.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
+                <div className="field"><label>FF নাম</label><input className="input" required value={form.ffName} onChange={set('ffName')} placeholder="In-game name" /></div>
+                <div className="field"><label>FF UID</label><input className="input" required value={form.ffUid} onChange={set('ffUid')} placeholder="Free Fire UID" /></div>
               </>
             )}
 
@@ -129,15 +127,15 @@ export default function AuthScreen({ onAuth }) {
           </form>
           {err && <div className="error">{err}</div>}
           <div className="small" style={{ marginTop: 10 }}>
-            {mode === 'login' ? 'অ্যাকাউন্ট নেই? উপরের “সাইন আপ” চাপুন।' : 'আগেই অ্যাকাউন্ট থাকলে “লগইন” চাপুন।'}
+            {mode === 'login' ? 'নতুন? উপরের সাইন আপ চাপুন।' : 'অ্যাকাউন্ট আছে? লগইন চাপুন।'}
           </div>
         </div>
 
         <button className="btn guest" type="button" onClick={guest} disabled={busy}>
-          👤 গেস্ট হিসেবে কন্টিনিউ করুন
+          👤 গেস্ট হিসেবে ঢুকুন
         </button>
         <div className="small center" style={{ marginTop: 6, marginBottom: 4 }}>
-          অ্যাকাউন্ট ছাড়াই সব টুর্নামেন্ট দেখতে পারবেন। জয়েন, ওয়ালেট বা প্রোফাইলের জন্য লগইন লাগবে।
+          দেখতে গেস্টই যথেষ্ট, খেলতে লগইন লাগবে।
         </div>
       </main>
     </div>

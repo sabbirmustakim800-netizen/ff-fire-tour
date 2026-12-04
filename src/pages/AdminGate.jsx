@@ -27,22 +27,20 @@ export default function AdminGate({ children }) {
       const res = await claimOrVerifyAdmin(fbUser)
       if (res.ok) {
         sessionStorage.setItem(ACCESS_KEY, 'ok')
-        setWarn(res.firstClaim
-          ? `এই ইমেইল (${fbUser.email}) অ্যাডমিন মালিক হিসেবে সেভ হয়েছে। এখন সেটিংস থেকে দ্বিতীয় অ্যাডমিন ইমেইল যোগ করতে পারবেন।`
-          : '')
+        setWarn(res.firstClaim ? `${fbUser.email} owner হিসেবে সেভ হয়েছে। এখন সেটিংস থেকে ২য় অ্যাডমিন দিন।` : '')
         setGranted(true)
       } else {
-        setErr(`এই ইমেইলের অ্যাক্সেস নেই। প্যানেলের অ্যাডমিন: ${maskEmail(res.owner?.email)}`)
+        setErr(`এই ইমেইলে অ্যাক্সেস নেই। অ্যাডমিন: ${maskEmail(res.owner?.email)}`)
         sessionStorage.removeItem(ACCESS_KEY)
       }
     } catch (e2) {
       sessionStorage.removeItem(ACCESS_KEY)
       if (isOfflineError(e2)) {
-        setErr('ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না—অ্যাডমিন যাচাই করা যায়নি। সংযোগ ঠিক করে আবার চেষ্টা করুন।')
+        setErr('সার্ভারে কানেক্ট হচ্ছে না, আবার ট্রাই করুন।')
       } else if (e2?.code === 'permission-denied') {
-        setErr('Firestore rules এখনো প্রকাশ করা হয়নি, তাই অ্যাডমিন যাচাই হচ্ছে না। Firebase Console → Firestore → Rules-এ প্রজেক্টের firestore.rules পাবলিশ করুন, তারপর আবার চেষ্টা করুন।')
+        setErr('Firestore rules পাবলিশ করা হয়নি। Console → Firestore → Rules থেকে পাবলিশ করুন।')
       } else if (e2?.message === 'NO_EMAIL') {
-        setErr('এই অ্যাকাউন্টে কোনো ইমেইল নেই। Google বা ইমেইল দিয়ে ঢুকুন।')
+        setErr('এই অ্যাকাউন্টে ইমেইল নেই। Google বা ইমেইল দিয়ে ঢুকুন।')
       } else {
         setErr('যাচাই করা যায়নি: ' + (e2?.message || 'unknown'))
       }
@@ -65,7 +63,7 @@ export default function AdminGate({ children }) {
       setCodeOk(true)
       setErr('')
     } else {
-      setErr('ভুল কোড। আবার চেষ্টা করুন।')
+      setErr('কোড ভুল।')
     }
   }
 
@@ -108,7 +106,7 @@ export default function AdminGate({ children }) {
         {warn && <div className="admin-warn">{warn}</div>}
         {children}
         <button type="button" className="admin-signout" onClick={switchAccount}>
-          {user?.email ? `${user.email} — লগআউট` : 'লগআউট'}
+          {user?.email ? `${user.email} → Log out` : 'Log out'}
         </button>
       </>
     )
@@ -119,37 +117,36 @@ export default function AdminGate({ children }) {
       <header className="header">
         <div className="brand">
           <img className="logo-img" src="/logo.png" alt="FF Fire Tour" />
-          <div><h1>Admin Access</h1><p>FF Fire Tour — সিক্রেট কন্ট্রোল</p></div>
+          <div><h1>Admin Access</h1><p>FF Fire Tour control panel</p></div>
         </div>
       </header>
 
       <main className="content">
         {!codeOk ? (
           <div className="card">
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>ধাপ ১ — অ্যাক্সেস কোড</div>
-            <div className="muted" style={{ marginBottom: 12 }}>প্রবেশ করতে অ্যাক্সেস কোড দিন।</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Step 1: Access code</div>
+            <div className="muted" style={{ marginBottom: 12 }}>কোড দিন।</div>
             <form onSubmit={submitCode}>
               <input
                 className="input" type="password" value={code} autoFocus
                 onChange={e => setCode(e.target.value)} placeholder="Access Code"
               />
-              <button className="btn" type="submit" disabled={busy}>পরের ধাপ</button>
+              <button className="btn" type="submit" disabled={busy}>Next</button>
             </form>
             {err && <div className="error">{err}</div>}
           </div>
         ) : (
           <div className="card">
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>ধাপ ২ — অ্যাডমিন ইমেইল</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Step 2: Admin email</div>
             <div className="muted" style={{ marginBottom: 12 }}>
-              প্রথম যে ইমেইল দিয়ে ঢুকবেন সেটাই মালিক হিসেবে সেভ হবে। এরপর মালিক ও
-              সেটিংসে যোগ করা দ্বিতীয় অ্যাডমিন—শুধু এই দুটি ইমেইলই ঢুকতে পারবে।
+              মালিক বা সেটিংসে যোগ করা ২য় অ্যাডমিন ইমেইল দিয়ে ঢুকুন। প্রথম ইমেইলটাই owner হয়ে সেভ হবে।
             </div>
 
             {user ? (
               <div className="gate-check">
-                <div className="small">সাইন-ইন করা আছে: <b>{user.email || user.uid}</b></div>
+                <div className="small">সাইন-ইন: <b>{user.email || user.uid}</b></div>
                 <button className="btn secondary sm" type="button" disabled={busy} onClick={switchAccount}>
-                  অন্য ইমেইল দিয়ে ঢুকুন
+                  Switch account
                 </button>
               </div>
             ) : (
@@ -158,7 +155,7 @@ export default function AdminGate({ children }) {
                   <span style={{ fontSize: 15 }}>G</span>&nbsp; Continue with Google
                 </button>
 
-                <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা অ্যাডমিন ইমেইলের পাসওয়ার্ড দিয়ে</div>
+                <div className="small" style={{ textAlign: 'center', margin: '12px 0 4px' }}>অথবা ইমেইল + পাসওয়ার্ড</div>
                 <form onSubmit={emailLogin}>
                   <div className="field">
                     <label>ইমেইল</label>
@@ -171,16 +168,14 @@ export default function AdminGate({ children }) {
                       onChange={e => setPassword(e.target.value)} placeholder="পাসওয়ার্ড" />
                   </div>
                   <button className="btn" type="submit" disabled={busy || !email || !password}>
-                    {busy ? 'যাচাই হচ্ছে...' : 'প্যানেলে ঢুকুন'}
+                    {busy ? 'চেক হচ্ছে...' : 'প্যানেলে ঢুকুন'}
                   </button>
                 </form>
               </>
             )}
 
             {err && <div className="error" style={{ marginTop: 10 }}>{err}</div>}
-            <div className="small" style={{ marginTop: 10 }}>
-              Firebase Auth-এ Google ও Email/Password দুটোই চালু থাকতে হবে।
-            </div>
+            <div className="small" style={{ marginTop: 10 }}>Firebase Auth-এ Google + Email/Password চালু রাখুন।</div>
           </div>
         )}
       </main>

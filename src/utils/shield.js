@@ -1,15 +1,6 @@
-export const RULES = [
-  'শুধু আসল Free Fire / Free Fire MAX অ্যাকাউন্ট দিয়ে খেলতে হবে—এক ইউজার একটির বেশি স্লটে জয়েন করতে পারবে না।',
-  'কোনো ধরনের হ্যাক, মড APK, অটো-এইম, ওয়াল হ্যাক, স্পিড হ্যাক বা প্যানেল ব্যবহার করা যাবে না। স্ক্যানে ধরা পড়লে অ্যাকাউন্ট ব্যান ও ব্যালেন্স বাজেয়াপ্ত।',
-  'টিমিং (প্রতিপক্ষের সাথে সেটিং), ফিক্সিং বা ম্যাচে বাইরের লোক দিয়ে খেলানো নিষিদ্ধ।',
-  'রুম আইডি ও পাসওয়ার্ড কারও সাথে শেয়ার করা যাবে না—লিক করলে সেই প্লেয়ারকেও ব্যান করা হবে।',
-  'ম্যাচ শুরুর নির্ধারিত সময়ে রুমে ঢুকতে হবে; দেরি হলে স্লট বাতিল হতে পারে, এন্ট্রি ফি ফেরত হবে না।',
-  'ম্যাচে কিল ও রেজাল্ট অ্যাডমিন/রুম রেকর্ড অনুযায়ী ধরা হবে; ভুল বা বানানো রিপোর্ট দিলে প্রাইজ বাতিল।',
-  'ক্যাম্পেইনে সময়মতো রুম আইডি/পাসওয়ার্ড সেট না হলে ম্যাচ বাতিল হবে এবং এন্ট্রি ফি ওয়ালেটে ফেরত যাবে।',
-  'প্রাইজ = কিল সংখ্যা × নির্ধারিত প্রতি-কিল প্রাইজ; অ্যাডমিন যাচাই করে ওয়ালেটে যোগ করবেন।',
-  'ডিপোজিট/উইথড্র-এ ভুয়া TrxID বা অন্যের পেমেন্টের স্ক্রিনশট দিলে অ্যাকাউন্ট স্থায়ীভাবে ব্যান।',
-  'অ্যাডমিনের সিদ্ধান্তই চূড়ান্ত; ব্যান হওয়া অ্যাকাউন্টের এন্ট্রি ফি ও প্রাইজ দেওয়া হবে না।',
-]
+import { ARENA_RULES } from './copy'
+
+export const RULES = ARENA_RULES
 
 const RULES_KEY = 'fffiretour_rules_v1'
 
@@ -75,9 +66,9 @@ export function runHackScan() {
   } catch { cheatGlobals = false }
   checks.push({
     id: 'globals',
-    label: 'চিট প্যানেল / মড মেনু',
+    label: 'চিট প্যানেল',
     ok: !cheatGlobals,
-    detail: cheatGlobals ? 'অ্যাপে সন্দেহভাজন চিট গ্লোবাল পাওয়া গেছে' : 'কোনো চিট গ্লোবাল নেই',
+    detail: cheatGlobals ? 'চিট গ্লোবাল পাওয়া গেছে' : 'ক্লিন',
     critical: true,
   })
 
@@ -87,9 +78,9 @@ export function runHackScan() {
   } catch { injectedCount = 0 }
   checks.push({
     id: 'scripts',
-    label: 'বাইরের ইনজেক্টেড স্ক্রিপ্ট',
+    label: 'ইনজেক্টেড স্ক্রিপ্ট',
     ok: injectedCount === 0,
-    detail: injectedCount ? `${injectedCount}টি অচেনা স্ক্রিপ্ট লোড হয়েছে (ব্রাউজার এক্সটেনশন হতে পারে)` : 'শুধু নিজের স্ক্রিপ্ট চলছে',
+    detail: injectedCount ? `${injectedCount}টা অচেনা স্ক্রিপ্ট (এক্সটেনশন হতে পারে)` : 'ক্লিন',
     critical: false,
   })
 
@@ -99,9 +90,9 @@ export function runHackScan() {
   } catch { badKeys = [] }
   checks.push({
     id: 'storage',
-    label: 'চিট সেটিংস (storage)',
+    label: 'চিট সেটিংস',
     ok: badKeys.length === 0,
-    detail: badKeys.length ? `সন্দেহভাজন কী: ${badKeys.slice(0, 3).join(', ')}` : 'পরিষ্কার',
+    detail: badKeys.length ? `সন্দেহজনক: ${badKeys.slice(0, 3).join(', ')}` : 'ক্লিন',
     critical: true,
   })
 
@@ -111,9 +102,9 @@ export function runHackScan() {
   } catch { devtools = false }
   checks.push({
     id: 'devtools',
-    label: 'ডেভেলপার টুল / ডিবাগার',
+    label: 'ডেভ টুল',
     ok: !devtools,
-    detail: devtools ? 'ডেভেলপার টুল খোলা মনে হচ্ছে—বন্ধ করে আবার স্ক্যান করুন' : 'ডিবাগার শনাক্ত হয়নি',
+    detail: devtools ? 'ডেভ টুল খোলা, বন্ধ করে স্ক্যান করুন' : 'ক্লিন',
     critical: false,
   })
 
@@ -123,9 +114,9 @@ export function runHackScan() {
   } catch { emulator = false }
   checks.push({
     id: 'emulator',
-    label: 'ইমুলেটর / পিসি বোট',
+    label: 'ইমুলেটর',
     ok: !emulator,
-    detail: emulator ? 'ইমুলেটর শনাক্ত হয়েছে (মোবাইল থেকে খেলুন)' : 'মোবাইল / ব্রাউজার পরিবেশ',
+    detail: emulator ? 'ইমুলেটর ধরা পড়েছে, মোবাইল থেকে খেলুন' : 'মোবাইল / ব্রাউজার',
     critical: false,
   })
 
@@ -135,9 +126,9 @@ export function runHackScan() {
   } catch { native = false }
   checks.push({
     id: 'build',
-    label: 'অ্যাপ ইন্টিগ্রিটি',
+    label: 'অ্যাপ',
     ok: true,
-    detail: native ? 'FF Fire Tour অ্যাপ (Android) থেকে চলছে' : 'ওয়েব ভার্সন থেকে চলছে',
+    detail: native ? 'Android অ্যাপ' : 'ওয়েব ভার্সন',
     critical: false,
   })
 
@@ -148,7 +139,7 @@ export function runHackScan() {
 /** Never hangs: resolves with the scan result or a safe "clean" fallback. */
 export async function safeHackScan(ms = 2500) {
   const fallback = {
-    checks: [{ id: 'timeout', label: 'স্ক্যান সময়সীমা', ok: true, detail: 'দ্রুত স্ক্যান সম্পন্ন হয়েছে', critical: false }],
+    checks: [{ id: 'timeout', label: 'স্ক্যান', ok: true, detail: 'ক্লিন', critical: false }],
     blocked: false,
   }
   return withTimeout(Promise.resolve().then(runHackScan), ms, fallback)

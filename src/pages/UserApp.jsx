@@ -5,8 +5,9 @@ import {
 import { db } from '../firebase'
 import { clearSession } from '../utils/auth'
 import {
-  formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
+  copyText, formatDateTime, formatMoney, normStatus, parseTime, regStatusLabel,
 } from '../utils/helpers'
+import { BTN, HOME, LABEL, MSG, NAV, SOCIAL } from '../utils/copy'
 import {
   acceptChallenge, autoCancelIfExpired, cancelChallenge, createChallenge, hasRoom,
 } from '../utils/engine'
@@ -14,11 +15,11 @@ import { MODES } from '../utils/constants'
 import { coinSound, errorSound, setSoundEnabled, soundEnabled, successSound } from '../utils/sfx'
 
 const TABS = [
-  { id: 'home', label: 'টুর্নামেন্ট' },
-  { id: 'challenge', label: 'চ্যালেঞ্জ' },
-  { id: 'my', label: 'আমার ম্যাচ' },
-  { id: 'wallet', label: 'ওয়ালেট' },
-  { id: 'profile', label: 'প্রোফাইল' },
+  { id: 'home', label: NAV.home },
+  { id: 'challenge', label: NAV.challenge },
+  { id: 'my', label: NAV.my },
+  { id: 'wallet', label: NAV.wallet },
+  { id: 'profile', label: NAV.profile },
 ]
 
 const METHODS = ['bKash', 'Nagad', 'Rocket']
@@ -556,6 +557,16 @@ export default function UserApp({ session }) {
     } finally { setBusy(false) }
   }
 
+  const [copied, setCopied] = useState('')
+  async function copyField(key, value) {
+    if (!value) return
+    const ok = await copyText(value)
+    if (!ok) return
+    setCopied(key)
+    successSound()
+    setTimeout(() => setCopied(c => (c === key ? '' : c)), 1600)
+  }
+
   const pendingDeposits = deposits.filter(d => (d.status || '') === 'pending').length
   const pendingWithdrawals = withdrawals.filter(w => (w.status || '') === 'pending').length
 
@@ -585,17 +596,15 @@ export default function UserApp({ session }) {
       <main className="content">
         {isGuest && (
           <div className="guest-bar">
-            <span>👤 গেস্ট মোড — টুর্নামেন্ট দেখতে পারবেন। জয়েন, ওয়ালেট ও প্রোফাইলের জন্য অ্যাকাউন্ট লাগবে।</span>
-            <button type="button" onClick={openAuth}>লগইন</button>
+            <span>👤 {MSG.guestBar}</span>
+            <button type="button" onClick={openAuth}>{BTN.login}</button>
           </div>
         )}
 
         {dbError && (
           <div className="db-lock">
-            <b>ডেটাবেসে কানেক্ট করা যাচ্ছে না</b>
-            {dbError === 'permission-denied'
-              ? <>Firestore rules এখন সব রিড ব্লক করছে, তাই টুর্নামেন্ট ও ব্যালেন্স দেখাচ্ছে না। Firebase Console → Firestore Database → Rules-এ <code>allow read, write: if true;</code> দিয়ে Publish করুন।</>
-              : 'ইন্টারনেট সংযোগ চেক করে অ্যাপ আবার খুলুন।'}
+            <b>{MSG.dbDown}</b>
+            {dbError === 'permission-denied' && <div className="small" style={{ marginTop: 4 }}>{MSG.dbRules}</div>}
           </div>
         )}
 
@@ -623,8 +632,8 @@ export default function UserApp({ session }) {
             <div className="hero">
               <div className="row">
                 <div>
-                  <h2>Free Fire ম্যাচে জয়েন করুন</h2>
-                  <div className="muted">ক্যাম্পেইন আগে, রুম আইডি ম্যাচের আগে — প্রতি কিলে প্রাইজ।</div>
+                  <h2>{HOME.title}</h2>
+                  <div className="muted">{HOME.sub}</div>
                 </div>
                 <span className="xp">LV {myLadder.level}</span>
               </div>
@@ -640,7 +649,7 @@ export default function UserApp({ session }) {
             {ladder.length > 1 && (
               <div className="card">
                 <div className="row">
-                  <div style={{ fontWeight: 800 }}>🔥 Fire Ladder — টপ প্লেয়ার</div>
+                  <div style={{ fontWeight: 800 }}>🔥 {HOME.ladder} · {HOME.ladderTop}</div>
                   <span className="badge gold">সিজন ১</span>
                 </div>
                 <div style={{ marginTop: 6 }}>
@@ -648,7 +657,7 @@ export default function UserApp({ session }) {
                     <div key={p.uid} className={`ladder-row ${i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : ''}`}>
                       <span className="ladder-rank">{i + 1}</span>
                       <span className="ladder-name">{(p.name || 'Player').slice(0, 18)}</span>
-                      <span className="ladder-stat">{p.kills} কিল • {p.wins} জয়</span>
+                      <span className="ladder-stat">{p.kills} K · {p.wins} W</span>
                       <span className="xp">LV {p.level}</span>
                     </div>
                   ))}
@@ -656,9 +665,9 @@ export default function UserApp({ session }) {
               </div>
             )}
 
-            <h3 className="section-title">সব টুর্নামেন্ট</h3>
-            {loading && <div className="empty">লোড হচ্ছে...</div>}
-            {!loading && tournaments.length === 0 && <div className="card empty">এখনো কোনো টুর্নামেন্ট নেই।</div>}
+            <h3 className="section-title">{HOME.allArenas}</h3>
+            {loading && <div className="empty">{HOME.loading}</div>}
+            {!loading && tournaments.length === 0 && <div className="card empty">{HOME.emptyArenas}</div>}
             {tournaments.map(t => {
               const reg = regByTournament[t.id]
               const st = normStatus(t.status)
@@ -681,26 +690,26 @@ export default function UserApp({ session }) {
                   </div>
 
                   <Countdown startAt={t.startAt} status={t.status} />
-                  {t.startAt && <div className="small">শুরুর সময়: {formatDateTime(t.startAt)}</div>}
+                  {t.startAt && <div className="small">{LABEL.starts}: {formatDateTime(t.startAt)}</div>}
 
                   <div className="meta">
-                    <div>এন্ট্রি ফি<strong>{fee > 0 ? formatMoney(fee) : 'Free'}</strong></div>
-                    <div>প্রতি কিল প্রাইজ<strong>{perKill > 0 ? formatMoney(perKill) : 'TBA'}</strong></div>
-                    <div>প্রাইজ পুল<strong>{formatMoney(t.prizePool)}</strong></div>
-                    <div>উইনার প্রাইজ<strong>{Number(t.winPrize || 0) > 0 ? formatMoney(t.winPrize) : 'TBA'}</strong></div>
+                    <div>{LABEL.entry}<strong>{fee > 0 ? formatMoney(fee) : LABEL.free}</strong></div>
+                    <div>{LABEL.kill}<strong>{perKill > 0 ? formatMoney(perKill) : LABEL.tba}</strong></div>
+                    <div>{LABEL.booyah}<strong>{Number(t.winPrize || 0) > 0 ? formatMoney(t.winPrize) : LABEL.tba}</strong></div>
+                    <div>{LABEL.pool}<strong>{formatMoney(t.prizePool)}</strong></div>
                   </div>
 
                   {slots > 0 && (
                     <div>
                       <div className="slotbar"><span style={{ width: `${pct}%` }} /></div>
                       <div className="slotinfo">
-                        <span>জয়েন: <b>{joined}</b> / {slots}</span>
-                        <span>{left === 0 ? 'স্লট শেষ' : <>বাকি <b>{left}</b> স্লট</>}</span>
+                        <span>{joined}/{slots} {LABEL.joined}</span>
+                        <span>{left === 0 ? LABEL.full : <>{left} {LABEL.seatLeft}</>}</span>
                       </div>
                     </div>
                   )}
 
-                  {t.rules && <div className="small" style={{ marginTop: 10 }}>নিয়ম: {t.rules}</div>}
+                  {t.rules && <div className="small" style={{ marginTop: 10 }}>রুলস: {t.rules}</div>}
 
                   {st === 'cancelled' && (
                     <div className="notice-cancel" style={{ marginTop: 10 }}>
@@ -722,7 +731,7 @@ export default function UserApp({ session }) {
                     disabled={closed || busy || (left === 0 && !reg)}
                     onClick={() => (reg ? setTab('my') : openJoin(t))}
                   >
-                    {reg ? 'আমার ম্যাচ দেখুন' : closed ? 'জয়েন বন্ধ' : left === 0 ? 'স্লট শেষ' : (fee > 0 ? `জয়েন করুন (${formatMoney(fee)})` : 'ফ্রি জয়েন করুন')}
+                    {reg ? <>{LABEL.joinedTag} · {BTN.myMatch}</> : closed ? BTN.joinClosed : left === 0 ? BTN.slotsFull : (fee > 0 ? `${BTN.join} · ${formatMoney(fee)}` : BTN.freeJoin)}
                   </button>
                 </div>
               )
@@ -929,23 +938,39 @@ export default function UserApp({ session }) {
 
                   <div className="roombox">
                     <div style={{ fontWeight: 700, fontSize: 13 }}>ম্যাচ ইনফো</div>
-                    <div className="small">ম্যাচ আইডি: <b>{t.matchId || 'শীঘ্রই'}</b></div>
+                    <div className="small">Match ID: <b>{t.matchId || LABEL.tba}</b></div>
                     {cancelled ? (
-                      <div className="small">ম্যাচ বাতিল হয়েছে—রুম আইডি প্রযোজ্য নয়।</div>
+                      <div className="small">ম্যাচ বাতিল, রুম আইডি নেই।</div>
                     ) : roomReady ? (
                       <>
-                        <div className="small">রুম আইডি: <b>{t.roomId}</b></div>
-                        <div className="small">রুম পাসওয়ার্ড: <b>{t.roomPassword}</b></div>
+                        <div className="small room-line">
+                          Room ID: <b>{t.roomId}</b>
+                          <button type="button" className="copy-mini" onClick={() => copyField('rid', t.roomId)}>
+                            {copied === 'rid' ? BTN.copied : BTN.copy}
+                          </button>
+                        </div>
+                        <div className="small room-line">
+                          Pass: <b>{t.roomPassword}</b>
+                          <button type="button" className="copy-mini" onClick={() => copyField('pass', t.roomPassword)}>
+                            {copied === 'pass' ? BTN.copied : BTN.copy}
+                          </button>
+                        </div>
+                        <div className="room-actions">
+                          <button type="button" className="btn sm" onClick={() => copyField('both', `Room ID: ${t.roomId} | Pass: ${t.roomPassword}`)}>
+                            {copied === 'both' ? BTN.copied : BTN.copyRoom}
+                          </button>
+                          <button type="button" className="btn sm" onClick={() => window.open('freefire://', '_blank')}>Free Fire</button>
+                        </div>
                       </>
                     ) : (
-                      <div className="small">রুম আইডি ও পাসওয়ার্ড ম্যাচ শুরুর আগে এখানে দেখা যাবে।</div>
+                      <div className="small">{MSG.roomSoon}</div>
                     )}
-                    <div className="small">শুরুর সময়: {t.startAt ? formatDateTime(t.startAt) : (t.schedule || 'TBA')}</div>
+                    <div className="small">{LABEL.starts}: {t.startAt ? formatDateTime(t.startAt) : (t.schedule || LABEL.tba)}</div>
                   </div>
 
                   {!cancelled && !roomReady && t.startAt && (
                     <div className="small" style={{ marginTop: 8 }}>
-                      শুরুর সময়ের মধ্যে অ্যাডমিন রুম আইডি/পাসওয়ার্ড সেট না করলে ম্যাচ স্বয়ংক্রিয়ভাবে বাতিল হবে এবং আপনার এন্ট্রি ফি ফেরত যাবে।
+                      রুম আইডি টাইমমতো না দিলে ম্যাচ ক্যানসেল, এন্ট্রি ফি ফেরত যাবে।
                     </div>
                   )}
 
@@ -976,7 +1001,7 @@ export default function UserApp({ session }) {
 
         {tab === 'profile' && (
           <>
-            <h3 className="section-title">প্লেয়ার প্রোফাইল</h3>
+            <h3 className="section-title">প্রোফাইল</h3>
             <div className="card">
               <div className="row" style={{ marginBottom: 10 }}>
                 <div>
@@ -987,22 +1012,31 @@ export default function UserApp({ session }) {
               </div>
               {isGuest && (
                 <div className="notice-refund" style={{ marginBottom: 10 }}>
-                  গেস্ট মোডে প্রোফাইল সেভ হয় না। Free Fire নাম, UID ও ওয়ালেট পেতে লগইন বা সাইন আপ করুন।
+                  গেস্ট মোডে প্রোফাইল সেভ হয় না। লগইন করলেই FF নাম, UID ও ওয়ালেট পাবেন।
                 </div>
               )}
               <form onSubmit={saveProfile} style={{ display: isGuest ? 'none' : 'block' }}>
-                <div className="field"><label>আপনার নাম</label><input className="input" value={profile.displayName} onChange={e => setProfile(p => ({ ...p, displayName: e.target.value }))} placeholder="আপনার নাম" /></div>
-                <div className="field"><label>মোবাইল নম্বর</label><input className="input" value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
-                <div className="field"><label>Free Fire ইন-গেম নাম</label><input className="input" value={profile.ffName} onChange={e => setProfile(p => ({ ...p, ffName: e.target.value }))} placeholder="FF নাম" /></div>
-                <div className="field"><label>Free Fire UID</label><input className="input" value={profile.ffUid} onChange={e => setProfile(p => ({ ...p, ffUid: e.target.value }))} placeholder="FF UID" /></div>
-                <button className="btn" type="submit">প্রোফাইল সেভ করুন</button>
+                <div className="field"><label>নাম</label><input className="input" value={profile.displayName} onChange={e => setProfile(p => ({ ...p, displayName: e.target.value }))} placeholder="আপনার নাম" /></div>
+                <div className="field"><label>মোবাইল</label><input className="input" value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
+                <div className="field"><label>FF নাম</label><input className="input" value={profile.ffName} onChange={e => setProfile(p => ({ ...p, ffName: e.target.value }))} placeholder="In-game name" /></div>
+                <div className="field"><label>FF UID</label><input className="input" value={profile.ffUid} onChange={e => setProfile(p => ({ ...p, ffUid: e.target.value }))} placeholder="Free Fire UID" /></div>
+                <button className="btn" type="submit">{BTN.save}</button>
               </form>
               {profileMsg && <div className={/সফল|সেভ হয়েছে/.test(profileMsg) ? 'success' : 'error'}>{profileMsg}</div>}
               <div className="small" style={{ marginTop: 12 }}>ব্যালেন্স: {formatMoney(balance)} • ম্যাচ: {myLadder.matches} • কিল: {myLadder.kills}</div>
               <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href={settings.downloadAndroid || APK_URL} target="_blank" rel="noreferrer">Android APK ডাউনলোড</a>
               <a className="btn secondary" style={{ display: 'block', textAlign: 'center', textDecoration: 'none', marginTop: 8 }} href={settings.downloadIos || RELEASES_URL} target="_blank" rel="noreferrer">iOS / PC ভার্সন</a>
-              <button className="btn secondary" type="button" onClick={openAuth}>{isGuest ? 'লগইন / সাইন আপ করুন' : 'লগআউট'}</button>
+              <button className="btn secondary" type="button" onClick={openAuth}>{isGuest ? BTN.login : 'Log out'}</button>
             </div>
+
+            {(SOCIAL.facebook || SOCIAL.telegram || SOCIAL.youtube) && (
+              <div className="community">
+                {SOCIAL.facebook && <a href={SOCIAL.facebook} target="_blank" rel="noreferrer">Facebook</a>}
+                {SOCIAL.telegram && <a href={SOCIAL.telegram} target="_blank" rel="noreferrer">Telegram</a>}
+                {SOCIAL.youtube && <a href={SOCIAL.youtube} target="_blank" rel="noreferrer">YouTube</a>}
+              </div>
+            )}
+            <div className="community-note">FF Fire Tour · Made in BD</div>
           </>
         )}
       </main>

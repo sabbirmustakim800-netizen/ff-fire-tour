@@ -49,15 +49,15 @@ export default function AppGate({ children }) {
         {stage === 'rules' && (
           <>
             <div className="row">
-              <div style={{ fontWeight: 800, fontSize: 17 }}>অ্যাপের নিয়মাবলী</div>
-              <span className="badge live">জরুরি</span>
+              <div style={{ fontWeight: 800, fontSize: 17 }}>আরেনা রুলস</div>
+              <span className="badge live">পড়ে নিন</span>
             </div>
-            <div className="small" style={{ marginTop: 6 }}>নিচের নিয়মগুলো না মানলে প্রাইজ বাতিল ও অ্যাকাউন্ট ব্যান হতে পারে।</div>
+            <div className="small" style={{ marginTop: 6 }}>রুল ভাঙলে প্রাইজ বাতিল + ব্যান।</div>
             <ol className="rules-list">
               {RULES.map((r, i) => <li key={i}>{r}</li>)}
             </ol>
             <button className="btn" onClick={() => { acceptRules(); setStage('scan') }}>
-              আমি সব নিয়ম পড়েছি — Agree &amp; Continue
+              পড়েছি, শুরু করি
             </button>
           </>
         )}
@@ -65,14 +65,12 @@ export default function AppGate({ children }) {
         {stage === 'scan' && (
           <>
             <div className="row">
-              <div style={{ fontWeight: 800, fontSize: 17 }}>Hack Shield স্ক্যান</div>
+              <div style={{ fontWeight: 800, fontSize: 17 }}>Hack Shield</div>
               <span className={`badge ${result?.blocked ? 'live' : 'upcoming'}`}>
-                {scanning ? 'স্ক্যান চলছে' : result?.blocked ? 'সতর্কতা' : 'পরিষ্কার'}
+                {scanning ? 'স্ক্যান...' : result?.blocked ? 'রিস্ক' : 'ক্লিন'}
               </span>
             </div>
-            <div className="small" style={{ marginTop: 6 }}>
-              অ্যাপে কোনো হ্যাক, মড, চিট প্যানেল বা ইনজেক্টেড স্ক্রিপ্ট লাগানো আছে কি না দেখা হচ্ছে।
-            </div>
+            <div className="small" style={{ marginTop: 6 }}>অ্যাপে চিট, মড বা ইনজেক্টেড স্ক্রিপ্ট আছে কি না চেক হচ্ছে।</div>
 
             {scanning && <div className="scanbar"><span /></div>}
 
@@ -92,7 +90,7 @@ export default function AppGate({ children }) {
 
             {result?.blocked && (
               <div className="notice-cancel" style={{ marginTop: 10 }}>
-                সন্দেহভাজন হ্যাক/মড শনাক্ত হয়েছে। চিট ব্যবহারে অ্যাকাউন্ট ব্যান ও ব্যালেন্স বাজেয়াপ্ত হবে।
+                হ্যাক/মড ধরা পড়েছে। চিট ব্যবহারে ব্যান + ব্যালেন্স বাতিল।
               </div>
             )}
 
@@ -101,11 +99,11 @@ export default function AppGate({ children }) {
               disabled={scanning || (!canContinue && !result?.blocked)}
               onClick={() => setStage('ready')}
             >
-              {result?.blocked ? 'ঝুঁকি মেনে কন্টিনিউ করুন' : canContinue ? 'কন্টিনিউ করুন' : 'স্ক্যান হচ্ছে...'}
+              {result?.blocked ? 'রিস্ক নিয়ে কন্টিনিউ' : canContinue ? 'কন্টিনিউ' : 'স্ক্যান হচ্ছে...'}
             </button>
 
             {result?.blocked && (
-              <button className="btn secondary" onClick={rescan} disabled={scanning}>আবার স্ক্যান করুন</button>
+              <button className="btn secondary" onClick={rescan} disabled={scanning}>আবার স্ক্যান</button>
             )}
           </>
         )}
