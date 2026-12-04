@@ -25,3 +25,6 @@ dist-ssr
 
 # Android / Capacitor build output (regenerate with: npx cap add android && node scripts/gen-icons.mjs)
 android/
+
+# Android signing key — CI reads it from the ANDROID_KEYSTORE_B64 secret
+keys/
