@@ -15,6 +15,10 @@ async function png(size, out, { pad = 0 } = {}) {
     .toFile(out)
 }
 
+/* The on-page logo is the same artwork as the app icon, so it can never drift. */
+await sharp(LOGO, { density: 400 }).resize(512, 512, { fit: 'cover' })
+  .png({ compressionLevel: 9 }).toFile('public/logo.png')
+
 await png(512, 'public/icons/icon-512.png')
 await png(192, 'public/icons/icon-192.png')
 await png(180, 'public/icons/apple-touch-icon.png')
