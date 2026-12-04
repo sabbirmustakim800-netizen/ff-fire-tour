@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDoc, collection, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
-import { db } from '../firebase'
+import { auth, db } from '../firebase'
+import { MAX_ADMINS, normalizeEmail, saveAdminEmails } from '../utils/adminAccess'
 import { formatDateTime, formatMoney, parseTime, toDateTimeLocal } from '../utils/helpers'
 import {
   autoCancelIfExpired, cancelChallenge, cancelTournamentAndRefund, deleteArenaDeep, hasRoom,
@@ -25,6 +26,16 @@ const emptyTournament = {
 const emptySettings = {
   bkashNumber: '', nagadNumber: '', rocketNumber: '',
   downloadAndroid: '', downloadAdmin: '', downloadIos: '', downloadPc: '',
+}
+
+/* bKash / Nagad merchant credentials — saved to settings/paymentGateway, which
+   only an admin can read (see firestore.rules). */
+const emptyGateway = {
+  enabled: false,
+  bkashEnabled: true, bkashMode: 'sandbox', bkashNumber: '',
+  bkashAppKey: '', bkashAppSecret: '', bkashUsername: '', bkashPassword: '',
+  nagadEnabled: true, nagadMode: 'sandbox', nagadNumber: '',
+  nagadMerchantId: '', nagadMerchantKey: '', nagadPublicKey: '',
 }
 
 const TABS = [
@@ -324,6 +335,8 @@ export default function AdminPanel() {
   const [challenges, setChallenges] = useState([])
   const [form, setForm] = useState(emptyTournament)
   const [settingsForm, setSettingsForm] = useState(emptySettings)
+  const [adminForm, setAdminForm] = useState({ ownerEmail: '', secondAdmin: '' })
+  const [gatewayForm, setGatewayForm] = useState(emptyGateway)
   const [editingId, setEditingId] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -362,6 +375,21 @@ export default function AdminPanel() {
           downloadAndroid: d.downloadAndroid || '', downloadAdmin: d.downloadAdmin || '',
           downloadIos: d.downloadIos || '', downloadPc: d.downloadPc || '',
         })
+      }, () => {}),
+      onSnapshot(doc(db, 'config', 'adminOwner'), s => {
+        if (!s.exists()) return
+        const d = s.data()
+        const emails = Array.isArray(d.adminEmails) && d.adminEmails.length
+          ? d.adminEmails
+          : [d.email].filter(Boolean)
+        setAdminForm({
+          ownerEmail: d.email || '',
+          secondAdmin: emails.find(e => normalizeEmail(e) !== normalizeEmail(d.email)) || '',
+        })
+      }, () => {}),
+      onSnapshot(doc(db, 'settings', 'paymentGateway'), s => {
+        if (!s.exists()) return
+        setGatewayForm(f => ({ ...f, ...s.data() }))
       }, () => {}),
     ]
     return () => unsubs.forEach(u => u())
@@ -550,6 +578,50 @@ export default function AdminPanel() {
       successSound()
       setNotice('সেটিংস সেভ হয়েছে—পেমেন্ট নম্বর ও ডাউনলোড লিংক এখন সব ইউজার দেখতে পাবে।')
     } catch (e2) {
+      setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function saveAdmins(e) {
+    e.preventDefault()
+    const second = normalizeEmail(adminForm.secondAdmin)
+    if (second && !second.includes('@')) { setNotice('সমস্যা: দ্বিতীয় অ্যাডমিনের ইমেইল ঠিক নয়।'); return }
+    setBusy(true); setNotice('')
+    try {
+      const list = await saveAdminEmails(second ? [second] : [], {
+        email: adminForm.ownerEmail || auth.currentUser?.email,
+      })
+      successSound()
+      setNotice(second
+        ? `দ্বিতীয় অ্যাডমিন সেভ হয়েছে—এখন ${second} এই ইমেইল দিয়ে প্যানেলে ঢুকতে পারবে।`
+        : 'দ্বিতীয় অ্যাডমিন সরানো হয়েছে—এখন শুধু মালিক ইমেইল দিয়ে ঢোকা যাবে।')
+      setAdminForm(f => ({ ...f, secondAdmin: list[1] || '' }))
+    } catch (e2) {
+      errorSound()
+      setNotice(e2?.message === 'TOO_MANY_ADMINS'
+        ? `সমস্যা: সর্বোচ্চ ${MAX_ADMINS} জন অ্যাডমিন রাখা যাবে।`
+        : 'সমস্যা: ' + (e2?.message || 'unknown'))
+    } finally { setBusy(false) }
+  }
+
+  async function saveGateway(e) {
+    e.preventDefault()
+    setBusy(true); setNotice('')
+    try {
+      await setDoc(doc(db, 'settings', 'paymentGateway'), {
+        ...gatewayForm,
+        updatedAt: serverTimestamp(),
+      }, { merge: true })
+      /* the deposit screen only shows the wallet numbers, never the API keys */
+      await setDoc(doc(db, 'settings', 'app'), {
+        bkashNumber: gatewayForm.bkashNumber,
+        nagadNumber: gatewayForm.nagadNumber,
+        updatedAt: serverTimestamp(),
+      }, { merge: true })
+      successSound()
+      setNotice('পেমেন্ট গেটওয়ে সেটআপ সেভ হয়েছে।')
+    } catch (e2) {
+      errorSound()
       setNotice('সমস্যা: ' + (e2?.message || 'unknown'))
     } finally { setBusy(false) }
   }
@@ -1152,6 +1224,106 @@ export default function AdminPanel() {
                   <div className="field"><label>PC লিংক</label><input className="input" value={settingsForm.downloadPc} onChange={e => setSettingsForm(f => ({ ...f, downloadPc: e.target.value }))} /></div>
                 </div>
                 <button className="btn" type="submit" disabled={busy}>{busy ? 'সেভ হচ্ছে...' : 'সেটিংস সেভ করুন'}</button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-head">
+                <div>
+                  <div className="panel-title">অ্যাডমিন — দুইটি স্লট</div>
+                  <div className="panel-sub">মালিক ইমেইল + আরেকজন অ্যাডমিন</div>
+                </div>
+                <span className="badge">{adminForm.secondAdmin ? '২ জন' : '১ জন'}</span>
+              </div>
+              <form onSubmit={saveAdmins}>
+                <div className="field">
+                  <label>মালিক ইমেইল (পরিবর্তন করা যাবে না)</label>
+                  <input className="input" value={adminForm.ownerEmail} readOnly placeholder="owner@email.com" />
+                </div>
+                <div className="field">
+                  <label>দ্বিতীয় অ্যাডমিন ইমেইল</label>
+                  <input
+                    className="input" type="email" value={adminForm.secondAdmin}
+                    onChange={e => setAdminForm(f => ({ ...f, secondAdmin: e.target.value }))}
+                    placeholder="admin2@email.com" autoCapitalize="none"
+                  />
+                </div>
+                <div className="small" style={{ marginBottom: 8 }}>
+                  দ্বিতীয় অ্যাডমিন এই ইমেইল দিয়ে Google বা পাসওয়ার্ড লগইন করলেই প্যানেলে ঢুকতে পারবে।
+                  ইমেইল খালি রেখে সেভ করলে দ্বিতীয় অ্যাডমিন সরানো হবে। সর্বোচ্চ {MAX_ADMINS} জন।
+                </div>
+                <button className="btn" type="submit" disabled={busy}>{busy ? 'সেভ হচ্ছে...' : 'অ্যাডমিন সেভ করুন'}</button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-head">
+                <div>
+                  <div className="panel-title">পেমেন্ট গেটওয়ে — bKash / Nagad API</div>
+                  <div className="panel-sub">মার্চেন্ট কী ও অ্যাকাউন্ট সেটআপ</div>
+                </div>
+                <span className={`badge ${gatewayForm.enabled ? 'upcoming' : ''}`}>{gatewayForm.enabled ? 'Active' : 'Off'}</span>
+              </div>
+              <form onSubmit={saveGateway}>
+                <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                  <input
+                    type="checkbox" checked={Boolean(gatewayForm.enabled)}
+                    onChange={e => setGatewayForm(f => ({ ...f, enabled: e.target.checked }))}
+                  />
+                  অটো পেমেন্ট গেটওয়ে চালু রাখুন (বন্ধ থাকলে ম্যানুয়াল ডিপোজিট চলবে)
+                </label>
+
+                <div className="form-section">bKash</div>
+                <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <input
+                    type="checkbox" checked={Boolean(gatewayForm.bkashEnabled)}
+                    onChange={e => setGatewayForm(f => ({ ...f, bkashEnabled: e.target.checked }))}
+                  />
+                  bKash চালু
+                </label>
+                <div className="grid2">
+                  <div className="field">
+                    <label>মোড</label>
+                    <select className="select" value={gatewayForm.bkashMode} onChange={e => setGatewayForm(f => ({ ...f, bkashMode: e.target.value }))}>
+                      <option value="sandbox">Sandbox (টেস্ট)</option>
+                      <option value="live">Live (আসল পেমেন্ট)</option>
+                    </select>
+                  </div>
+                  <div className="field"><label>মার্চেন্ট নম্বর</label><input className="input" value={gatewayForm.bkashNumber} onChange={e => setGatewayForm(f => ({ ...f, bkashNumber: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
+                  <div className="field"><label>App Key</label><input className="input" value={gatewayForm.bkashAppKey} onChange={e => setGatewayForm(f => ({ ...f, bkashAppKey: e.target.value }))} placeholder="bKash app key" autoComplete="off" /></div>
+                  <div className="field"><label>App Secret</label><input className="input" value={gatewayForm.bkashAppSecret} onChange={e => setGatewayForm(f => ({ ...f, bkashAppSecret: e.target.value }))} placeholder="bKash app secret" autoComplete="off" /></div>
+                  <div className="field"><label>API Username</label><input className="input" value={gatewayForm.bkashUsername} onChange={e => setGatewayForm(f => ({ ...f, bkashUsername: e.target.value }))} placeholder="bKash username" autoComplete="off" /></div>
+                  <div className="field"><label>API Password</label><input className="input" type="password" value={gatewayForm.bkashPassword} onChange={e => setGatewayForm(f => ({ ...f, bkashPassword: e.target.value }))} placeholder="bKash password" autoComplete="new-password" /></div>
+                </div>
+
+                <div className="form-section">Nagad</div>
+                <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <input
+                    type="checkbox" checked={Boolean(gatewayForm.nagadEnabled)}
+                    onChange={e => setGatewayForm(f => ({ ...f, nagadEnabled: e.target.checked }))}
+                  />
+                  Nagad চালু
+                </label>
+                <div className="grid2">
+                  <div className="field">
+                    <label>মোড</label>
+                    <select className="select" value={gatewayForm.nagadMode} onChange={e => setGatewayForm(f => ({ ...f, nagadMode: e.target.value }))}>
+                      <option value="sandbox">Sandbox (টেস্ট)</option>
+                      <option value="live">Live (আসল পেমেন্ট)</option>
+                    </select>
+                  </div>
+                  <div className="field"><label>মার্চেন্ট নম্বর</label><input className="input" value={gatewayForm.nagadNumber} onChange={e => setGatewayForm(f => ({ ...f, nagadNumber: e.target.value }))} placeholder="01XXXXXXXXX" /></div>
+                  <div className="field"><label>Merchant ID</label><input className="input" value={gatewayForm.nagadMerchantId} onChange={e => setGatewayForm(f => ({ ...f, nagadMerchantId: e.target.value }))} placeholder="Nagad merchant ID" autoComplete="off" /></div>
+                  <div className="field"><label>Merchant Key</label><input className="input" value={gatewayForm.nagadMerchantKey} onChange={e => setGatewayForm(f => ({ ...f, nagadMerchantKey: e.target.value }))} placeholder="Nagad merchant key" autoComplete="off" /></div>
+                  <div className="field"><label>Public Key (PG)</label><input className="input" value={gatewayForm.nagadPublicKey} onChange={e => setGatewayForm(f => ({ ...f, nagadPublicKey: e.target.value }))} placeholder="Nagad public key" autoComplete="off" /></div>
+                </div>
+
+                <div className="small" style={{ marginBottom: 8 }}>
+                  এই কী-গুলো শুধু অ্যাডমিন পড়তে পারে (Firestore rules-এ বন্ধ)। ডিপোজিট স্ক্রিনে শুধু
+                  মার্চেন্ট নম্বর দেখানো হবে। লাইভ পেমেন্ট কল সার্ভার থেকে হওয়ার কথা, তাই একই কী
+                  Render → Environment-এ যোগ করতে হবে—তবেই অটো ডিপোজিট যাচাই চালু হবে।
+                </div>
+                <button className="btn" type="submit" disabled={busy}>{busy ? 'সেভ হচ্ছে...' : 'গেটওয়ে সেটআপ সেভ করুন'}</button>
               </form>
             </div>
 
